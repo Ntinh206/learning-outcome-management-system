@@ -7,11 +7,9 @@ GO
 
 CREATE TABLE TaiKhoan (
   maTK INT IDENTITY(1,1) PRIMARY KEY, tenDangNhap NVARCHAR(50) NOT NULL UNIQUE, matKhau NVARCHAR(200) NOT NULL,
-  vaiTro NVARCHAR(20) NOT NULL CHECK (vaiTro IN (N'Quản trị',N'Ban giám hiệu',N'Giáo viên',N'Học sinh',N'Phụ huynh')),
+  vaiTro NVARCHAR(20) NOT NULL CHECK (vaiTro IN (N'Quản trị',N'Ban giám hiệu',N'Giáo viên',N'Học sinh')),
   trangThai NVARCHAR(20) NOT NULL DEFAULT N'Hoạt động' CHECK (trangThai IN (N'Hoạt động',N'Khóa')));
 CREATE TABLE GiaoVien (maGV NVARCHAR(20) PRIMARY KEY, hoTen NVARCHAR(100) NOT NULL, soDienThoai NVARCHAR(20), email NVARCHAR(100), chucVu NVARCHAR(50),
-  maTK INT NOT NULL UNIQUE REFERENCES TaiKhoan(maTK));
-CREATE TABLE PhuHuynh (maPH NVARCHAR(20) PRIMARY KEY, hoTen NVARCHAR(100) NOT NULL, soDienThoai NVARCHAR(20), quanHe NVARCHAR(50),
   maTK INT NOT NULL UNIQUE REFERENCES TaiKhoan(maTK));
 CREATE TABLE NamHoc (maNamHoc NVARCHAR(20) PRIMARY KEY, tenNamHoc NVARCHAR(50) NOT NULL, ngayBatDau DATE NOT NULL, ngayKetThuc DATE NOT NULL,
   CHECK (ngayKetThuc > ngayBatDau));                                                   -- RB2
@@ -24,7 +22,6 @@ CREATE TABLE LopHoc (maLop NVARCHAR(20) PRIMARY KEY, tenLop NVARCHAR(50) NOT NUL
 CREATE TABLE HocSinh (maHS NVARCHAR(20) PRIMARY KEY, hoTen NVARCHAR(100) NOT NULL, ngaySinh DATE NOT NULL, gioiTinh NVARCHAR(5) CHECK (gioiTinh IN (N'Nam',N'Nữ')),
   diaChi NVARCHAR(200), trangThai NVARCHAR(20) NOT NULL DEFAULT N'Đang học' CHECK (trangThai IN (N'Đang học',N'Nghỉ học')),
   stt INT, maLop NVARCHAR(20) NOT NULL REFERENCES LopHoc(maLop), maTK INT NOT NULL UNIQUE REFERENCES TaiKhoan(maTK));
-CREATE TABLE HocSinh_PhuHuynh (maHS NVARCHAR(20) NOT NULL REFERENCES HocSinh(maHS), maPH NVARCHAR(20) NOT NULL REFERENCES PhuHuynh(maPH), PRIMARY KEY (maHS, maPH));
 CREATE TABLE MonHoc (maMon NVARCHAR(20) PRIMARY KEY, tenMon NVARCHAR(100) NOT NULL, soTiet INT NOT NULL DEFAULT 2 CHECK (soTiet > 0),
   heSoMon DECIMAL(4,2) NOT NULL DEFAULT 1 CHECK (heSoMon > 0));                        -- RB1
 CREATE TABLE BangDiem (maBD INT IDENTITY(1,1) PRIMARY KEY,
@@ -65,7 +62,7 @@ BEGIN
   SET NOCOUNT ON;
   IF EXISTS (SELECT 1 FROM inserted i JOIN TaiKhoan t ON t.maTK=i.maTK WHERE t.vaiTro <> N'Giáo viên')
   BEGIN ROLLBACK TRANSACTION; THROW 50001, N'Vai trò tài khoản phải là Giáo viên', 1; END;
-  IF EXISTS (SELECT 1 FROM inserted i WHERE EXISTS(SELECT 1 FROM HocSinh WHERE maTK=i.maTK) OR EXISTS(SELECT 1 FROM PhuHuynh WHERE maTK=i.maTK))
+  IF EXISTS (SELECT 1 FROM inserted i WHERE EXISTS(SELECT 1 FROM HocSinh WHERE maTK=i.maTK))
   BEGIN ROLLBACK TRANSACTION; THROW 50002, N'Tài khoản đã gắn đối tượng khác', 1; END;
 END;
 GO
@@ -74,28 +71,17 @@ BEGIN
   SET NOCOUNT ON;
   IF EXISTS (SELECT 1 FROM inserted i JOIN TaiKhoan t ON t.maTK=i.maTK WHERE t.vaiTro <> N'Học sinh')
   BEGIN ROLLBACK TRANSACTION; THROW 50003, N'Vai trò tài khoản phải là Học sinh', 1; END;
-  IF EXISTS (SELECT 1 FROM inserted i WHERE EXISTS(SELECT 1 FROM GiaoVien WHERE maTK=i.maTK) OR EXISTS(SELECT 1 FROM PhuHuynh WHERE maTK=i.maTK))
+  IF EXISTS (SELECT 1 FROM inserted i WHERE EXISTS(SELECT 1 FROM GiaoVien WHERE maTK=i.maTK))
   BEGIN ROLLBACK TRANSACTION; THROW 50004, N'Tài khoản đã gắn đối tượng khác', 1; END;
 END;
 GO
-CREATE TRIGGER tg_tk_ph ON PhuHuynh AFTER INSERT AS
-BEGIN
-  SET NOCOUNT ON;
-  IF EXISTS (SELECT 1 FROM inserted i JOIN TaiKhoan t ON t.maTK=i.maTK WHERE t.vaiTro <> N'Phụ huynh')
-  BEGIN ROLLBACK TRANSACTION; THROW 50005, N'Vai trò tài khoản phải là Phụ huynh', 1; END;
-  IF EXISTS (SELECT 1 FROM inserted i WHERE EXISTS(SELECT 1 FROM GiaoVien WHERE maTK=i.maTK) OR EXISTS(SELECT 1 FROM HocSinh WHERE maTK=i.maTK))
-  BEGIN ROLLBACK TRANSACTION; THROW 50006, N'Tài khoản đã gắn đối tượng khác', 1; END;
-END;
-GO
-
--- RB5: không đổi vai trò tài khoản đã gắn với giáo viên / học sinh / phụ huynh
+-- RB5: không đổi vai trò tài khoản đã gắn với giáo viên / học sinh
 CREATE TRIGGER tg_tk_role ON TaiKhoan AFTER UPDATE AS
 BEGIN
   SET NOCOUNT ON;
   IF UPDATE(vaiTro) AND EXISTS (SELECT 1 FROM inserted i WHERE
       (EXISTS(SELECT 1 FROM GiaoVien WHERE maTK=i.maTK) AND i.vaiTro<>N'Giáo viên') OR
-      (EXISTS(SELECT 1 FROM HocSinh WHERE maTK=i.maTK) AND i.vaiTro<>N'Học sinh') OR
-      (EXISTS(SELECT 1 FROM PhuHuynh WHERE maTK=i.maTK) AND i.vaiTro<>N'Phụ huynh'))
+      (EXISTS(SELECT 1 FROM HocSinh WHERE maTK=i.maTK) AND i.vaiTro<>N'Học sinh'))
   BEGIN ROLLBACK TRANSACTION; THROW 50007, N'Tài khoản đã gắn đối tượng, không được đổi vai trò sai', 1; END;
 END;
 GO
@@ -176,10 +162,14 @@ GO
 
 -- RB8: lịch sử không được sửa/xóa
 CREATE TRIGGER tg_ls_noupd ON LichSuSuaDiem INSTEAD OF UPDATE AS
-BEGIN THROW 50019, N'Không được sửa lịch sử', 1; END;
+BEGIN
+  SET NOCOUNT ON;
+  THROW 50019, N'Không được sửa lịch sử', 1; END;
 GO
 CREATE TRIGGER tg_ls_nodel ON LichSuSuaDiem INSTEAD OF DELETE AS
-BEGIN THROW 50020, N'Không được xóa lịch sử', 1; END;
+BEGIN
+  SET NOCOUNT ON;
+  THROW 50020, N'Không được xóa lịch sử', 1; END;
 GO
 CREATE TRIGGER tg_diem_nodel ON Diem INSTEAD OF DELETE AS
 BEGIN
@@ -205,17 +195,6 @@ BEGIN
   SET NOCOUNT ON;
   IF UPDATE(siSo) AND EXISTS (SELECT 1 FROM inserted i WHERE i.siSo <> (SELECT COUNT(*) FROM HocSinh WHERE maLop=i.maLop AND trangThai=N'Đang học'))
   BEGIN ROLLBACK TRANSACTION; THROW 50022, N'Sĩ số phải bằng số học sinh đang học', 1; END;
-END;
-GO
-
--- RB10: không xóa liên kết cuối cùng của học sinh hoặc phụ huynh
-CREATE TRIGGER tg_hsph_del ON HocSinh_PhuHuynh AFTER DELETE AS
-BEGIN
-  SET NOCOUNT ON;
-  IF EXISTS (SELECT 1 FROM deleted d
-      WHERE EXISTS(SELECT 1 FROM HocSinh WHERE maHS=d.maHS) AND EXISTS(SELECT 1 FROM PhuHuynh WHERE maPH=d.maPH)
-        AND (NOT EXISTS(SELECT 1 FROM HocSinh_PhuHuynh WHERE maHS=d.maHS) OR NOT EXISTS(SELECT 1 FROM HocSinh_PhuHuynh WHERE maPH=d.maPH)))
-  BEGIN ROLLBACK TRANSACTION; THROW 50023, N'Không được xóa liên kết cuối cùng', 1; END;
 END;
 GO
 
@@ -246,12 +225,6 @@ BEGIN
       SELECT 1 FROM v_KetQuaHK v WHERE v.maHS=i.maHS AND v.maHK=i.maHK AND v.diemTrungBinh=i.diemTrungBinh AND v.xepLoai=i.xepLoai))
   BEGIN ROLLBACK TRANSACTION; THROW 50025, N'ĐTB hoặc xếp loại không đúng quy định (không được nhập tay)', 1; END;
 END;
-GO
-
--- RB10: liệt kê vi phạm (học sinh chưa có phụ huynh, phụ huynh chưa liên kết học sinh)
-CREATE VIEW v_RB10_ViPham AS
-SELECT N'HS' AS loai, maHS AS ma FROM HocSinh WHERE maHS NOT IN (SELECT maHS FROM HocSinh_PhuHuynh)
-UNION ALL SELECT N'PH', maPH FROM PhuHuynh WHERE maPH NOT IN (SELECT maPH FROM HocSinh_PhuHuynh);
 GO
 
 -- Dữ liệu khởi tạo

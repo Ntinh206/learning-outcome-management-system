@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#Kiểm thử từng ràng buộc RB1–RB11 trên SQL Server (bản SSMS của database.sql).
+#Kiểm thử từng ràng buộc RB1–RB9, RB11 trên SQL Server (bản SSMS của database.sql).
 import sys, re, os, collections
 from decimal import Decimal
 import pyodbc
@@ -105,8 +105,6 @@ t('RB3', 'PhanCong trùng (môn, lớp, học kỳ) bị chặn', f"INSERT INTO 
 t('RB3', 'Cùng môn, lớp nhưng khác học kỳ được phép', f"INSERT INTO PhanCong(maGV,maMon,maLop,maHK,maBD) VALUES('gv02','toan','10-1','HK2',{bd4})", ok=True)
 t('RB3', 'Một maTK không gắn hai giáo viên', f"INSERT INTO GiaoVien(maGV,hoTen,maTK) VALUES('gv99','x',{tg1})")
 t('RB3', 'Một maTK không gắn học sinh khi đã là giáo viên', f"INSERT INTO HocSinh(maHS,hoTen,ngaySinh,maLop,maTK) VALUES('H99','x','2011-01-01','10-1',{tg1})")
-tph = acc('ph_a', 'Phụ huynh'); db.execute(nprefix("INSERT INTO PhuHuynh(maPH,hoTen,maTK) VALUES('PH1','PH 1',?)"), (tph,))
-t('RB3', 'Một maTK không gắn hai phụ huynh', f"INSERT INTO PhuHuynh(maPH,hoTen,maTK) VALUES('PH98','x',{tph})")
 
 # ---------- RB4: năm học – học kỳ ----------
 t('RB4', 'Năm học đã đủ 2 học kỳ, thêm học kỳ thứ 3 bị chặn', "INSERT INTO HocKy VALUES('H3','x','2027-02-01','2027-02-10','NH2627')")
@@ -118,7 +116,7 @@ t('RB4', 'Cập nhật ngày học kỳ ra ngoài năm học bị chặn', "UPDA
 
 # ---------- RB5: vai trò tài khoản ----------
 t('RB5', 'Giáo viên gắn tài khoản vai trò Học sinh bị chặn', f"INSERT INTO GiaoVien(maGV,hoTen,maTK) VALUES('gv98','x',{acc('x1', 'Học sinh')})")
-t('RB5', 'Học sinh gắn tài khoản vai trò Phụ huynh bị chặn', f"INSERT INTO HocSinh(maHS,hoTen,ngaySinh,maLop,maTK) VALUES('H98','x','2011-01-01','10-1',{acc('x2', 'Phụ huynh')})")
+t('RB5', 'Học sinh gắn tài khoản vai trò Giáo viên bị chặn', f"INSERT INTO HocSinh(maHS,hoTen,ngaySinh,maLop,maTK) VALUES('H98','x','2011-01-01','10-1',{acc('x2', 'Giáo viên')})")
 t('RB5', 'Đổi vai trò tài khoản giáo viên sang Quản trị bị chặn', f"UPDATE TaiKhoan SET vaiTro='Quản trị' WHERE maTK={tg1}")
 db.execute(nprefix("UPDATE TaiKhoan SET trangThai='Khóa' WHERE maTK=?"), (tg1,)); ctx(tg1)
 t('RB5', 'Tài khoản bị khóa không nhập được điểm', f"INSERT INTO Diem(loaiDiem,giaTri,heSo,maBD,maHS) VALUES('Miệng',5,1,{bd1},'C101')")
@@ -222,15 +220,6 @@ for i in range(45): hs(f'A{i:02d}', '12-1')
 R['RB9'].append(('Lớp 12-1 đạt 45 học sinh', siso('12-1') == 45))
 t('RB9', 'Học sinh thứ 46 bị chặn (sĩ số tối đa 45)', f"INSERT INTO HocSinh(maHS,hoTen,ngaySinh,maLop,maTK) VALUES('A99','x','2011-01-01','12-1',{acc('a99', 'Học sinh')})")
 R['RB9'].append(('Sau khi bị chặn sĩ số vẫn 45', siso('12-1') == 45 and cnt("SELECT count(*) FROM HocSinh WHERE maLop='12-1'") == 45))
-
-# ---------- RB10: học sinh – phụ huynh ----------
-db.execute(nprefix("INSERT INTO PhuHuynh(maPH,hoTen,maTK) VALUES('PH2','PH 2',?)"), (acc('ph_b', 'Phụ huynh'),))
-db.execute("INSERT INTO HocSinh_PhuHuynh VALUES('C101','PH1'),('C102','PH1'),('C101','PH2'),('C102','PH2')")
-vp = [r[1] for r in q("SELECT * FROM v_RB10_ViPham")]
-R['RB10'] = [('View liệt kê học sinh chưa có phụ huynh (C201 và 45 HS lớp 12-1 chưa gắn)', 'C201' in vp and 'PH1' not in vp)]
-t('RB10', 'Xóa liên kết khi cả hai bên còn liên kết khác được phép', "DELETE FROM HocSinh_PhuHuynh WHERE maHS='C101' AND maPH='PH1'", ok=True, keep=True)
-t('RB10', 'Xóa liên kết cuối cùng của học sinh bị chặn', "DELETE FROM HocSinh_PhuHuynh WHERE maHS='C101' AND maPH='PH2'", msg='cuối cùng')
-t('RB10', 'Xóa liên kết cuối cùng của phụ huynh bị chặn', "DELETE FROM HocSinh_PhuHuynh WHERE maHS='C102' AND maPH='PH1'", msg='cuối cùng')
 
 # ---------- Kết quả ----------
 tot = bad = 0

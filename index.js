@@ -14,7 +14,7 @@ const round1 = x => Math.round(x * 10) / 10;
 const isNum = v => v !== null && v !== undefined && v !== '' && !isNaN(v);
 const clone = o => JSON.parse(JSON.stringify(o));
 const GRADE_LETTER = { 10: 'C', 11: 'B', 12: 'A' };
-const ROLE_NAME = { hs: 'Học sinh', gv: 'Giáo viên', bgh: 'Ban giám hiệu', admin: 'Quản trị viên', ph: 'Phụ huynh' };
+const ROLE_NAME = { hs: 'Học sinh', gv: 'Giáo viên', bgh: 'Ban giám hiệu', admin: 'Quản trị viên' };
 const STATUS_NAME = { draft: 'Nháp', pending: 'Đã gửi', approved: 'Đã duyệt', rejected: 'Từ chối' };
 const MAX_SI_SO = 45; // Sĩ số tối đa mỗi lớp (RB9)
 
@@ -69,14 +69,6 @@ function seedDB() {
       users.push({ username: id, password: '123', role: 'hs', name: st.name, ref: id, locked: false });
     }
   });
-  // Mỗi học sinh có một tài khoản phụ huynh liên kết (RB10)
-  const parents = [], links = [];
-  students.forEach(st => {
-    const pname = 'Phụ huynh ' + st.name, pid = 'PH' + st.id;
-    parents.push({ id: pid, name: pname });
-    users.push({ username: pid, password: '123', role: 'ph', name: pname, ref: pid, locked: false });
-    links.push({ sid: st.id, pid });
-  });
   const clamp = v => Math.max(0, Math.min(10, round1(v)));
   const scores = {};
   students.forEach(st => subjects.forEach(sb => {
@@ -94,14 +86,16 @@ function seedDB() {
       },
       rules: { txCols: 3, wTx: 1, wGk: 2, wCk: 3, gioi: 8, kha: 6.5, tb: 5, yeu: 3.5, wHk1: 1, wHk2: 2 }
     },
-    subjects, teachers, classes, assign, students, users, parents, links, scores, logs: []
+    subjects, teachers, classes, assign, students, users, scores, logs: []
   };
 }
 
 function loadDB() {
   try { DB = JSON.parse(localStorage.getItem(KEY)); } catch (e) { DB = null; }
-  // Dữ liệu cũ thiếu cấu trúc mới (phụ huynh, liên kết, phân công theo học kỳ) thì tạo lại dữ liệu mẫu
-  if (!DB || !DB.settings || !DB.parents || !DB.links || DB.assign.some(a => !a.hk) || DB.absences || DB.conduct || (DB.settings.hk[1] || {}).locked !== undefined) { DB = seedDB(); saveDB(); }
+  // Dữ liệu cũ còn phụ huynh / liên kết thì gỡ bỏ, giữ nguyên điểm và các dữ liệu khác
+  if (DB && (DB.parents || DB.links)) { delete DB.parents; delete DB.links; DB.users = (DB.users || []).filter(u => u.role !== 'ph'); saveDB(); }
+  // Dữ liệu cũ thiếu cấu trúc mới (phân công theo học kỳ) thì tạo lại dữ liệu mẫu
+  if (!DB || !DB.settings || DB.assign.some(a => !a.hk) || DB.absences || DB.conduct || (DB.settings.hk[1] || {}).locked !== undefined) { DB = seedDB(); saveDB(); }
 }
 function saveDB() { localStorage.setItem(KEY, JSON.stringify(DB)); }
 
@@ -117,8 +111,6 @@ const hkSet = hk => DB.settings.hk[hk];
 const isGvcn = () => DB.classes.some(c => c.gvcn === S.ref);
 const teacherName = id => (tea(id) || {}).name || '—';
 const hsOf = id => (subj(id) && subj(id).heSoMon) || 1;                 // hệ số môn (MonHoc.heSoMon)
-const parentsOf = sid => DB.links.filter(l => l.sid === sid).map(l => DB.parents.find(p => p.id === l.pid)).filter(Boolean);
-const childrenOf = pid => DB.links.filter(l => l.pid === pid).map(l => stu(l.sid)).filter(Boolean);
 const assignsFor = (teacherId, hk) => DB.assign.filter(a => a.teacher === teacherId && a.hk === hk);
 const teacherOf = (cid, sub, hk) => { const a = DB.assign.find(x => x.classId === cid && x.sub === sub && x.hk === hk); return a ? a.teacher : ''; };
 const hasScores = sid => Object.keys(DB.scores).some(k => k.startsWith(sid + '|'));
@@ -204,7 +196,6 @@ const MENU = {
   hs: [['home', '🏠', 'Trang chủ'], ['kqht', '📊', 'Kết quả học tập'], ['info', '👤', 'Thông tin cá nhân']],
   gv: [['home', '🏠', 'Trang chủ'], ['nhapdiem', '✏️', 'Nhập điểm'], ['bangdiem', '📋', 'Bảng điểm & tra cứu'], ['chunhiem', '👨‍🏫', 'Lớp chủ nhiệm'], ['lichsu', '🕘', 'Lịch sử sửa điểm']],
   bgh: [['home', '🏠', 'Trang chủ'], ['duyet', '✅', 'Duyệt điểm'], ['lichsu', '🕘', 'Lịch sử sửa điểm']],
-  ph: [['home', '🏠', 'Trang chủ'], ['kqht', '📊', 'Kết quả học tập']],
   admin: [['home', '🏠', 'Trang chủ'], ['taikhoan', '🔑', 'Tài khoản & phân quyền'], ['hocsinh', '🧑‍🎓', 'Học sinh'], ['lop', '🏫', 'Lớp học'], ['mon', '📚', 'Môn học'], ['phancong', '🗂️', 'Phân công giảng dạy'], ['kyhoc', '🗓️', 'Năm học & học kỳ'], ['lichsu', '🕘', 'Nhật ký hệ thống']]
 };
 
@@ -268,7 +259,7 @@ function yearHTML(sid) {
 }
 
 /* ============================== TRANG HỌC SINH ============================== */
-const PAGES = { hs: {}, gv: {}, bgh: {}, admin: {}, ph: {} };
+const PAGES = { hs: {}, gv: {}, bgh: {}, admin: {} };
 
 PAGES.hs.home = () => {
   const s = stu(S.ref), c = cls(s.classId), res = hkResult(s.id, 1);
@@ -303,26 +294,6 @@ PAGES.hs.kqht = () => {
   content(`${title('📊', 'Kết quả học tập – ' + esc(s.name) + ' (' + s.classId + ')')}
   <div class="notice">ℹ️ Chỉ hiển thị điểm đã được Ban giám hiệu <b>duyệt và chốt</b>.</div>
   <div class="card"><div class="toolbar">${hkSelect(true)}<span class="grow"></span></div>
-  ${studentResultHTML(s)}</div>`);
-};
-
-/* ============================== TRANG PHỤ HUYNH ============================== */
-PAGES.ph.home = () => {
-  const kids = childrenOf(S.ref);
-  content(`${title('🏠', 'Trang chủ phụ huynh')}
-  <div class="card"><h3>👪 Thông tin con em</h3><div class="table-wrap"><table><thead><tr><th>Mã HS</th><th class="left">Họ và tên</th><th>Lớp</th><th>ĐTB HK1</th><th>Học lực HK1</th></tr></thead><tbody>
-  ${kids.map(s => { const r = hkResult(s.id, 1); return `<tr><td><b>${s.id}</b></td><td class="left">${esc(s.name)}</td><td>${s.classId}</td><td><b>${fmt(r.avg)}</b></td><td>${badge(r.hl)}</td></tr>`; }).join('') || '<tr><td colspan="5">Tài khoản chưa được liên kết với học sinh nào</td></tr>'}
-  </tbody></table></div></div>
-  <div class="card"><h3>⚡ Truy cập nhanh</h3><div class="shortcuts"><button class="btn btn-primary" onclick="go('kqht')"><span>📊</span>Kết quả học tập</button></div></div>`);
-};
-PAGES.ph.kqht = () => {
-  const kids = childrenOf(S.ref);
-  if (!kids.length) return content(title('📊', 'Kết quả học tập') + '<div class="notice warn">Tài khoản chưa được liên kết với học sinh nào.</div>');
-  if (!kids.some(k => k.id === state.child)) state.child = kids[0].id;
-  const s = stu(state.child);
-  content(`${title('📊', 'Kết quả học tập của con – ' + esc(s.name) + ' (' + s.classId + ')')}
-  <div class="notice">ℹ️ Chỉ hiển thị điểm đã được Ban giám hiệu <b>duyệt và chốt</b>. Phụ huynh chỉ xem được kết quả của con.</div>
-  <div class="card"><div class="toolbar"><select onchange="state.child=this.value;go('kqht')">${opts(kids.map(k => [k.id, k.name + ' (' + k.id + ')']), s.id)}</select>${hkSelect(true)}<span class="grow"></span></div>
   ${studentResultHTML(s)}</div>`);
 };
 
@@ -537,10 +508,10 @@ PAGES.admin.taikhoan = () => {
   content(`${title('🔑', 'Quản lý tài khoản & phân quyền')}<div class="card"><div class="toolbar">
   <input placeholder="🔍 Tìm tài khoản / tên" value="${esc(f.q)}" oninput="state.uf={q:this.value,role:state.uf?state.uf.role:''};A.keepFocus('taikhoan')">
   <select onchange="state.uf={q:state.uf?state.uf.q:'',role:this.value};go('taikhoan')">${opts([['', 'Tất cả vai trò'], ...Object.entries(ROLE_NAME)], f.role)}</select><span class="grow"></span>
-  <button class="btn btn-purple" onclick="A.addParent()">➕ Thêm phụ huynh</button> <button class="btn btn-success" onclick="A.addTeacher()">➕ Thêm giáo viên</button></div>
+  <button class="btn btn-success" onclick="A.addTeacher()">➕ Thêm giáo viên</button></div>
   <div class="table-wrap"><table><thead><tr><th class="left">Tên đăng nhập</th><th class="left">Họ tên</th><th>Vai trò</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
   ${list.map(u => `<tr><td class="left"><b>${esc(u.username)}</b></td><td class="left">${esc(u.name)}</td>
-  <td>${u.role === 'hs' || u.role === 'ph' || u.role === 'gv' ? ROLE_NAME[u.role] : `<select onchange="A.setRole('${u.username}',this.value)">${opts([['bgh', 'Ban giám hiệu'], ['admin', 'Quản trị viên']], u.role)}</select>`}</td>
+  <td>${u.role === 'hs' || u.role === 'gv' ? ROLE_NAME[u.role] : `<select onchange="A.setRole('${u.username}',this.value)">${opts([['bgh', 'Ban giám hiệu'], ['admin', 'Quản trị viên']], u.role)}</select>`}</td>
   <td>${u.locked ? '<span class="badge b-kem">Đã khóa</span>' : '<span class="badge b-tot">Hoạt động</span>'}</td>
   <td><button class="btn btn-sm btn-warn" onclick="A.resetPw('${u.username}')">🔄 Cấp lại MK</button>${u.role === 'gv' ? ` <button class="btn btn-sm btn-info" onclick="A.editTeacher('${u.ref}')">✏️ Sửa</button> <button class="btn btn-sm btn-danger" onclick="A.delTeacher('${u.ref}')">🗑️ Xóa</button>` : ''} <button class="btn btn-sm ${u.locked ? 'btn-success' : 'btn-danger'}" onclick="A.toggleLock('${u.username}')">${u.locked ? '🔓 Mở khóa' : '🔒 Khóa'}</button></td></tr>`).join('')}
   </tbody></table></div><p><small>Hiển thị tối đa 200 tài khoản. Mật khẩu cấp lại mặc định: 123.</small></p></div>`);
@@ -549,16 +520,6 @@ A.keepFocus = p => { go(p); const i = document.querySelector('.toolbar input'); 
 A.setRole = (u, r) => { const x = DB.users.find(a => a.username === u); if (x.username === S.username && r !== 'admin') { toast('Không thể tự hạ quyền chính mình', 'err'); return go('taikhoan'); } x.role = r; saveDB(); toast('Đã cập nhật phân quyền'); };
 A.resetPw = u => { if (confirm('Cấp lại mật khẩu về 123 cho ' + u + '?')) { DB.users.find(a => a.username === u).password = '123'; saveDB(); toast('Đã cấp lại mật khẩu: 123'); } };
 A.toggleLock = u => { const x = DB.users.find(a => a.username === u); if (x.username === S.username) return toast('Không thể khóa chính mình', 'err'); x.locked = !x.locked; saveDB(); go('taikhoan'); };
-A.addParent = () => modal('➕ Thêm phụ huynh', `<div class="form-grid"><label>Họ và tên phụ huynh<input id="pn"></label><label>Mã học sinh con (cách nhau bằng dấu phẩy)<input id="pk" placeholder="VD: C101, C102"></label></div><p><small>Tài khoản được tạo tự động, mật khẩu mặc định 123. Mỗi phụ huynh phải liên kết ít nhất một học sinh.</small></p>`, 'Thêm', () => {
-  const name = val('pn').trim();
-  const ids = [...new Set(val('pk').split(',').map(x => x.trim().toUpperCase()).filter(Boolean))];
-  if (!name) { toast('Nhập họ tên phụ huynh', 'err'); return false; }
-  if (!ids.length || ids.some(x => !stu(x))) { toast('Mã học sinh không tồn tại hoặc để trống', 'err'); return false; }
-  let id = 'PH' + ids[0], k = 1;
-  while (DB.users.some(u => u.username === id)) id = 'PH' + ids[0] + '-' + (++k);
-  DB.parents.push({ id, name }); DB.users.push({ username: id, password: '123', role: 'ph', name, ref: id, locked: false });
-  ids.forEach(sid => DB.links.push({ sid, pid: id })); saveDB(); toast('Đã tạo tài khoản ' + id); go('taikhoan');
-});
 A.editTeacher = id => {
   const t = tea(id);
   modal('✏️ Sửa giáo viên ' + id, `<div class="form-grid"><label>Họ và tên<input id="tn" value="${esc(t.name)}"></label></div>`, 'Lưu', () => {
@@ -610,9 +571,7 @@ A.studentForm = id => {
       const c = cls(val('sc')), stt = Math.max(0, ...studentsOf(c.id).map(x => x.stt)) + 1, nid = GRADE_LETTER[c.grade] + c.num + pad(stt);
       DB.students.push({ id: nid, stt, classId: c.id, name: n, dob: val('sd'), gender: val('sg') });
       DB.users.push({ username: nid, password: '123', role: 'hs', name: n, ref: nid, locked: false });
-      const pid = 'PH' + nid;
-      DB.parents.push({ id: pid, name: 'Phụ huynh ' + n }); DB.users.push({ username: pid, password: '123', role: 'ph', name: 'Phụ huynh ' + n, ref: pid, locked: false });
-      DB.links.push({ sid: nid, pid }); toast('Đã tạo học sinh ' + nid + ', tài khoản phụ huynh ' + pid);
+      toast('Đã tạo học sinh ' + nid);
     }
     saveDB(); go('hocsinh');
   });
@@ -625,12 +584,9 @@ A.toggleStudent = id => {
 A.delStudent = id => {
   if (hasScores(id)) return toast('Học sinh đã có dữ liệu điểm, không thể xóa', 'err');
   if (!confirm('Xóa học sinh ' + id + '?')) return;
-  // Phụ huynh chỉ còn liên kết với học sinh này sẽ bị xóa cùng, để không vi phạm RB10
-  const orphans = parentsOf(id).filter(p => childrenOf(p.id).length <= 1).map(p => p.id);
-  DB.students = DB.students.filter(s => s.id !== id); DB.links = DB.links.filter(l => l.sid !== id);
-  DB.parents = DB.parents.filter(p => !orphans.includes(p.id));
-  DB.users = DB.users.filter(u => u.ref !== id && !orphans.includes(u.ref));
-  saveDB(); toast('Đã xóa học sinh ' + id + (orphans.length ? ' và tài khoản phụ huynh liên quan' : '')); go('hocsinh');
+  DB.students = DB.students.filter(s => s.id !== id);
+  DB.users = DB.users.filter(u => u.ref !== id);
+  saveDB(); toast('Đã xóa học sinh ' + id); go('hocsinh');
 };
 
 PAGES.admin.lop = () => content(`${title('🏫', 'Lớp học & giáo viên chủ nhiệm')}<div class="card"><div class="toolbar"><span class="grow"></span><button class="btn btn-success" onclick="A.addClass()">➕ Thêm lớp</button></div>

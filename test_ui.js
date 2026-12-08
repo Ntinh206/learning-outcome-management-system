@@ -15,7 +15,7 @@ const js = fs.readFileSync('index.js', 'utf8') + `
 vm.runInContext(js, ctx);
 const T = ctx.T; let bad = 0;
 const check = (name, ok, extra = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : '  ' + extra)); if (!ok) bad++; };
-for (const [role, user] of [['hs', 'C101'], ['ph', 'PHC101'], ['gv', 'gv01'], ['bgh', 'bgh'], ['admin', 'admin']])
+for (const [role, user] of [['hs', 'C101'], ['gv', 'gv01'], ['bgh', 'bgh'], ['admin', 'admin']])
   for (const hk of [1, 2, 3]) {
     const r = T.run(role, user, hk), f = r.filter(x => !x[1]);
     check(`${role} HK${hk}: ${r.length} trang hiển thị không lỗi`, f.length === 0, JSON.stringify(f));
