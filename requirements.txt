@@ -1,1 +1,3 @@
 pyodbc
+fastapi
+uvicorn

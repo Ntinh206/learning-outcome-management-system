@@ -1,7 +1,7 @@
 'use strict';
 /* =====================================================================
    HỆ THỐNG QUẢN LÝ KẾT QUẢ HỌC TẬP – THPT HÀN THUYÊN
-   Dữ liệu tạm lưu trong localStorage (bản giao diện); CSDL thật xem database.sql
+   Giao diện web. Mọi dữ liệu đọc/ghi qua API của server.py → SQL Server (database.sql)
    ===================================================================== */
 const KEY = 'hanthuyen_qlkq_v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -21,83 +21,56 @@ const MAX_SI_SO = 45; // Sĩ số tối đa mỗi lớp (RB9)
 let DB, S = null;
 const state = { page: 'home', hk: 1, asg: '', cls: '', view: 'hk' };
 
-/* ----------------------------- DỮ LIỆU MẪU ----------------------------- */
-function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+/* ----------------------------- KẾT NỐI MÁY CHỦ ----------------------------- */
+// Giao diện không tự lưu dữ liệu: mỗi thao tác gọi /api/act/..., sau đó tải lại toàn bộ dữ liệu từ CSDL.
+let TOKEN = sessionStorage.getItem('ht_token') || '';
 
-function seedDB() {
-  const r = rng(20261015);
-  const pick = a => a[Math.floor(r() * a.length)];
-  const subjects = [
-    ['toan', 'Toán'], ['van', 'Ngữ văn'], ['anh', 'Tiếng Anh'], ['ly', 'Vật lí'], ['hoa', 'Hóa học'],
-    ['sinh', 'Sinh học'], ['su', 'Lịch sử'], ['dia', 'Địa lí'], ['gdcd', 'GDCD'], ['tin', 'Tin học']
-  ].map(([id, name]) => ({ id, name, heSoMon: 1, soTiet: 2 }));
-  const teachers = [
-    { id: 'gv01', name: 'Nguyễn Thị Hoa' },
-    { id: 'gv02', name: 'Trần Văn Nam' },
-    { id: 'gv03', name: 'Lê Minh Tuấn' },
-    { id: 'gv04', name: 'Phạm Thu Hà' },
-    { id: 'gv05', name: 'Hoàng Quốc Bảo' },
-    { id: 'gv06', name: 'Vũ Ngọc Lan' },
-    { id: 'gv07', name: 'Đặng Hải Long' }
-  ];
-  const classes = [
-    { id: '10-1', grade: 10, num: 1, gvcn: 'gv01' }, { id: '10-2', grade: 10, num: 2, gvcn: 'gv02' },
-    { id: '11-1', grade: 11, num: 1, gvcn: 'gv03' }, { id: '12-1', grade: 12, num: 1, gvcn: 'gv04' }
-  ];
-  const tmap = { toan: 'gv01', van: 'gv02', anh: 'gv03', ly: 'gv04', hoa: 'gv05', sinh: 'gv05', su: 'gv06', dia: 'gv06', gdcd: 'gv06', tin: 'gv07' };
-  const assign = [];
-  classes.forEach(c => subjects.forEach(s => [1, 2].forEach(hk => assign.push({ classId: c.id, sub: s.id, hk, teacher: (s.id === 'toan' && c.id === '12-1') ? 'gv07' : tmap[s.id] }))));
-
-  const ho = ['Nguyễn', 'Trần', 'Lê', 'Phạm', 'Hoàng', 'Vũ', 'Đặng', 'Bùi'];
-  const dem = ['Văn', 'Thị', 'Minh', 'Ngọc', 'Anh', 'Quốc', 'Thu', 'Hải'];
-  const ten = ['An', 'Bình', 'Chi', 'Dũng', 'Giang', 'Hà', 'Hiếu', 'Khánh', 'Lan', 'Linh', 'Nam', 'Phúc', 'Quân', 'Trang', 'Vy', 'Yến'];
-  const students = [], users = [
-    { username: 'admin', password: 'admin123', role: 'admin', name: 'Quản trị hệ thống', ref: 'admin', locked: false },
-    { username: 'bgh', password: 'bgh123', role: 'bgh', name: 'Thầy Hiệu trưởng', ref: 'bgh', locked: false }
-  ];
-  teachers.forEach(t => users.push({ username: t.id, password: '123', role: 'gv', name: t.name, ref: t.id, locked: false }));
-  classes.forEach(c => {
-    for (let i = 1; i <= 10; i++) {
-      const id = GRADE_LETTER[c.grade] + c.num + pad(i);
-      const st = {
-        id, stt: i, classId: c.id, gender: r() > .5 ? 'Nam' : 'Nữ',
-        name: pick(ho) + ' ' + pick(dem) + ' ' + pick(ten),
-        dob: `${2026 - 15 - (c.grade - 10)}-${pad(1 + Math.floor(r() * 12))}-${pad(1 + Math.floor(r() * 28))}`,
-        ability: 5 + r() * 4
-      };
-      students.push(st);
-      users.push({ username: id, password: '123', role: 'hs', name: st.name, ref: id, locked: false });
-    }
-  });
-  const clamp = v => Math.max(0, Math.min(10, round1(v)));
-  const scores = {};
-  students.forEach(st => subjects.forEach(sb => {
-    const g = () => clamp(st.ability + (r() - .5) * 3);
-    const d = { tx: [g(), g(), g()], gk: g(), ck: g() };
-    const pendingCase = (st.classId === '10-2' && sb.id === 'van') || (st.classId === '12-1' && sb.id === 'hoa');
-    scores[`${st.id}|${sb.id}|1`] = pendingCase ? { draft: d, pub: null, status: 'pending', reason: '' } : { draft: d, pub: clone(d), status: 'approved', reason: '' };
-  }));
-  return {
-    settings: {
-      year: '2026 - 2027',
-      hk: {
-        1: { start: '2026-09-05', end: '2026-12-25' },
-        2: { start: '2027-01-05', end: '2027-05-25' }
-      },
-      rules: { txCols: 3, wTx: 1, wGk: 2, wCk: 3, gioi: 8, kha: 6.5, tb: 5, yeu: 3.5, wHk1: 1, wHk2: 2 }
-    },
-    subjects, teachers, classes, assign, students, users, scores, logs: []
-  };
+async function api(path, body) {
+  let res;
+  try {
+    res = await fetch(path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Token': TOKEN },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+  } catch (e) {
+    throw new Error('Không kết nối được máy chủ. Hãy kiểm tra uvicorn đang chạy.');
+  }
+  let data = null;
+  try { data = await res.json(); } catch (e) { /* phản hồi không phải JSON */ }
+  if (!res.ok) {
+    let msg = data && data.detail;
+    if (Array.isArray(msg)) msg = 'Dữ liệu gửi lên không hợp lệ';
+    msg = msg || `Lỗi máy chủ (${res.status})`;
+    if (res.status === 401 && path !== '/api/login') endSession();   // hết phiên hoặc tài khoản bị khóa
+    throw new Error(msg);
+  }
+  return data;
 }
 
-function loadDB() {
-  try { DB = JSON.parse(localStorage.getItem(KEY)); } catch (e) { DB = null; }
-  // Dữ liệu cũ còn phụ huynh / liên kết thì gỡ bỏ, giữ nguyên điểm và các dữ liệu khác
-  if (DB && (DB.parents || DB.links)) { delete DB.parents; delete DB.links; DB.users = (DB.users || []).filter(u => u.role !== 'ph'); saveDB(); }
-  // Dữ liệu cũ thiếu cấu trúc mới (phân công theo học kỳ) thì tạo lại dữ liệu mẫu
-  if (!DB || !DB.settings || DB.assign.some(a => !a.hk) || DB.absences || DB.conduct || (DB.settings.hk[1] || {}).locked !== undefined) { DB = seedDB(); saveDB(); }
+// Tải toàn bộ dữ liệu người dùng được phép xem (server đã lọc theo vai trò)
+async function loadDB() { DB = await api('/api/data'); S = DB.me; }
+
+// Gửi một thao tác ghi, tải lại dữ liệu rồi vẽ lại trang hiện tại. Trả về true/false.
+async function act(name, body, okMsg) {
+  try {
+    await api('/api/act/' + name, body);
+    await loadDB();
+  } catch (e) {
+    toast(e.message, 'err');
+    return false;
+  }
+  if (okMsg) toast(okMsg);
+  go(state.page);
+  return true;
 }
-function saveDB() { localStorage.setItem(KEY, JSON.stringify(DB)); }
+
+function endSession() {
+  TOKEN = ''; S = null; DB = null; sessionStorage.removeItem('ht_token');
+  closeModal();
+  $('#appView').hidden = true; $('#loginView').hidden = false; $('#lgPass').value = '';
+  document.body.classList.remove('nav-open');
+}
 
 /* ----------------------------- TRUY VẤN ----------------------------- */
 const subj = id => DB.subjects.find(x => x.id === id);
@@ -108,13 +81,12 @@ const studentsOf = cid => DB.students.filter(s => s.classId === cid).sort((a, b)
 const rec = (sid, sub, hk) => DB.scores[`${sid}|${sub}|${hk}`];
 const rules = () => DB.settings.rules;
 const hkSet = hk => DB.settings.hk[hk];
+const hasApproved = (cid, sub, hk) => studentsOf(cid).some(s => (rec(s.id, sub, hk) || {}).status === 'approved');
 const isGvcn = () => DB.classes.some(c => c.gvcn === S.ref);
 const teacherName = id => (tea(id) || {}).name || '—';
 const hsOf = id => (subj(id) && subj(id).heSoMon) || 1;                 // hệ số môn (MonHoc.heSoMon)
 const assignsFor = (teacherId, hk) => DB.assign.filter(a => a.teacher === teacherId && a.hk === hk);
 const teacherOf = (cid, sub, hk) => { const a = DB.assign.find(x => x.classId === cid && x.sub === sub && x.hk === hk); return a ? a.teacher : ''; };
-const hasScores = sid => Object.keys(DB.scores).some(k => k.startsWith(sid + '|'));
-const gradedGroup = (cid, sub, hk) => studentsOf(cid).some(s => !!rec(s.id, sub, hk));
 const pubOf = r => (r && r.status === 'approved') ? r.pub : null;      // chỉ điểm đã được BGH duyệt (RB11)
 const activeOf = cid => studentsOf(cid).filter(s => s.trangThai !== 'Nghỉ học');   // sĩ số = học sinh đang học (RB9)
 // Mọi bảng điểm của lớp trong học kỳ đã được duyệt (RB11)
@@ -181,35 +153,46 @@ function modal(title, body, okText = 'Lưu', onOk = null, okClass = 'btn-success
   root.innerHTML = `<div class="overlay"><div class="modal"><div class="modal-h">${title}</div><div class="modal-b">${body}</div>
     <div class="modal-f"><button class="btn btn-gray" id="mdCancel">Đóng</button>${onOk ? `<button class="btn ${okClass}" id="mdOk">${okText}</button>` : ''}</div></div></div>`;
   $('#mdCancel').onclick = closeModal;
-  if (onOk) $('#mdOk').onclick = () => { if (onOk() !== false) closeModal(); };
+  if (onOk) $('#mdOk').onclick = async () => {
+    const b = $('#mdOk'); b.disabled = true;        // chặn bấm hai lần khi đang chờ máy chủ
+    let r;
+    try { r = await onOk(); } finally { b.disabled = false; }
+    if (r !== false) closeModal();                  // onOk trả false (lỗi) thì giữ hộp thoại để sửa
+  };
 }
 const closeModal = () => { $('#modalRoot').innerHTML = ''; };
 const val = id => ($('#' + id) || {}).value;
 const opts = (arr, sel) => arr.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(l)}</option>`).join('');
 const hkSelect = (withYear = false) => `<select onchange="A.setHk(this.value)">${opts([[1, 'Học kỳ 1'], [2, 'Học kỳ 2']].concat(withYear ? [[3, 'Cả năm']] : []), state.hk)}</select>`;
-function addLog(o) { DB.logs.unshift({ time: nowStr(), ...o }); } // Nhật ký được giữ đầy đủ, không xóa bớt (RB8)
 const content = html => { $('#content').innerHTML = html; };
 const title = (icon, t) => `<div class="page-title">${icon} ${t}</div>`;
 
 /* ----------------------------- ĐĂNG NHẬP ----------------------------- */
 const MENU = {
   hs: [['home', '🏠', 'Trang chủ'], ['kqht', '📊', 'Kết quả học tập'], ['info', '👤', 'Thông tin cá nhân']],
-  gv: [['home', '🏠', 'Trang chủ'], ['nhapdiem', '✏️', 'Nhập điểm'], ['bangdiem', '📋', 'Bảng điểm & tra cứu'], ['chunhiem', '👨‍🏫', 'Lớp chủ nhiệm'], ['lichsu', '🕘', 'Lịch sử sửa điểm']],
+  gv: [['home', '🏠', 'Trang chủ'], ['nhapdiem', '✏️', 'Nhập điểm'], ['capnhat', '🔧', 'Cập nhật điểm'], ['bangdiem', '📋', 'Bảng điểm & tra cứu'], ['chunhiem', '👨‍🏫', 'Lớp chủ nhiệm'], ['lichsu', '🕘', 'Lịch sử sửa điểm']],
   bgh: [['home', '🏠', 'Trang chủ'], ['duyet', '✅', 'Duyệt điểm'], ['lichsu', '🕘', 'Lịch sử sửa điểm']],
-  admin: [['home', '🏠', 'Trang chủ'], ['taikhoan', '🔑', 'Tài khoản & phân quyền'], ['hocsinh', '🧑‍🎓', 'Học sinh'], ['lop', '🏫', 'Lớp học'], ['mon', '📚', 'Môn học'], ['phancong', '🗂️', 'Phân công giảng dạy'], ['kyhoc', '🗓️', 'Năm học & học kỳ'], ['lichsu', '🕘', 'Nhật ký hệ thống']]
+  admin: [['home', '🏠', 'Trang chủ'], ['taikhoan', '🔑', 'Tài khoản & phân quyền'], ['hocsinh', '🧑‍🎓', 'Học sinh'], ['giaovien', '👩‍🏫', 'Giáo viên'], ['lop', '🏫', 'Lớp học'], ['mon', '📚', 'Môn học'], ['phancong', '🗂️', 'Phân công giảng dạy'], ['kyhoc', '🗓️', 'Năm học & học kỳ'], ['lichsu', '🕘', 'Nhật ký hệ thống']]
 };
 
 const A = {};
-A.login = e => {
+A.login = async e => {
   e.preventDefault();
-  const u = val('lgUser').trim().toLowerCase(), p = val('lgPass');
-  const acc = DB.users.find(x => x.username.toLowerCase() === u);
-  if (!acc || acc.password !== p) return toast('Thông tin đăng nhập không đúng', 'err');
-  if (acc.locked) return toast('Tài khoản đã bị khóa', 'err');
-  S = acc; sessionStorage.setItem('ht_user', acc.username);
+  const btn = document.querySelector('#loginView button[type="submit"]');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api('/api/login', { username: val('lgUser').trim(), password: val('lgPass') });
+    TOKEN = r.token; sessionStorage.setItem('ht_token', TOKEN);
+    await loadDB();
+  } catch (err) {
+    toast(err.message, 'err');
+    return;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
   state.page = 'home'; state.hk = 1; enterApp();
 };
-A.logout = () => { S = null; sessionStorage.removeItem('ht_user'); $('#appView').hidden = true; $('#loginView').hidden = false; $('#lgPass').value = ''; document.body.classList.remove('nav-open'); };
+A.logout = () => { if (TOKEN) api('/api/logout', {}).catch(() => {}); endSession(); };
 A.setHk = v => { state.hk = +v; go(state.page); };
 A.go = p => go(p);
 
@@ -319,25 +302,35 @@ PAGES.gv.home = () => {
   <div class="stat s-orange">Chờ duyệt<b>${cnt('pending')}</b></div><div class="stat s-green">Đã duyệt<b>${cnt('approved')}</b></div>
   <div class="stat s-red">Bị từ chối<b>${cnt('rejected')}</b></div></div>
   <div class="card"><h3>📚 Phân công giảng dạy của bạn</h3><div class="table-wrap"><table><thead><tr><th>Lớp</th><th>Môn</th><th>Sĩ số</th><th>Thao tác</th></tr></thead><tbody>
-  ${as.map(a => `<tr><td>${a.classId}</td><td>${esc(subj(a.sub).name)}</td><td>${studentsOf(a.classId).length}</td><td><button class="btn btn-sm btn-success" onclick="state.asg='${a.classId}|${a.sub}';go('nhapdiem')">✏️ Nhập điểm</button></td></tr>`).join('') || '<tr><td colspan="4">Chưa được phân công</td></tr>'}
+  ${as.map(a => `<tr><td>${a.classId}</td><td>${esc(subj(a.sub).name)}</td><td>${studentsOf(a.classId).length}</td><td><button class="btn btn-sm btn-success" onclick="state.asg='${a.classId}|${a.sub}';go('nhapdiem')">✏️ Nhập điểm</button>${hasApproved(a.classId, a.sub, state.hk) ? ` <button class="btn btn-sm btn-warn" onclick="state.asg='${a.classId}|${a.sub}';go('capnhat')">🔧 Cập nhật điểm</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4">Chưa được phân công</td></tr>'}
   </tbody></table></div>${isGvcn() ? `<p>👨‍🏫 Bạn là GVCN lớp <b>${DB.classes.filter(c => c.gvcn === S.ref).map(c => c.id).join(', ')}</b>. <a href="#" onclick="go('chunhiem');return false">Xem thống kê lớp</a></p>` : ''}</div>`);
 };
 window.state = state;
 
-PAGES.gv.nhapdiem = () => {
-  const as = myAssign();
-  if (!as.length) return content(title('✏️', 'Nhập điểm') + '<div class="notice warn">Bạn chưa được phân công giảng dạy.</div>');
+function scorePage(mode) {
+  const upd = mode === 'capnhat', ic = upd ? '🔧' : '✏️', ttl = upd ? 'Cập nhật điểm' : 'Nhập điểm';
+  const all = myAssign();
+  if (!all.length) return content(title(ic, ttl) + '<div class="notice warn">Bạn chưa được phân công giảng dạy.</div>');
+  // Cập nhật điểm: chỉ các lớp–môn đã có bảng điểm được BGH duyệt
+  const as = upd ? all.filter(a => hasApproved(a.classId, a.sub, state.hk)) : all;
+  if (!as.length) return content(`${title(ic, ttl)}<div class="card"><div class="toolbar">${hkSelect()}</div><div class="notice warn">Học kỳ này chưa có bảng điểm nào đã được Ban giám hiệu duyệt để cập nhật. Điểm chưa duyệt được sửa ở mục Nhập điểm.</div></div>`);
   if (!as.some(a => `${a.classId}|${a.sub}` === state.asg)) state.asg = `${as[0].classId}|${as[0].sub}`;
-  const R = rules();
-  content(`${title('✏️', 'Nhập điểm')}
-  <div class="card"><div class="toolbar">
-    <select onchange="state.asg=this.value;go('nhapdiem')">${opts(as.map(a => [`${a.classId}|${a.sub}`, `Lớp ${a.classId} – ${subj(a.sub).name}`]), state.asg)}</select>${hkSelect()}
-    <span class="grow"></span>
-    <button class="btn btn-warn" onclick="A.saveScores(false)">💾 Lưu điểm</button>
-    <button class="btn btn-success" onclick="A.saveScores(true)">📨 Chốt & gửi BGH duyệt</button></div>
-  <div class="notice">Thang điểm 0–10 · ${R.txCols} cột thường xuyên (hệ số ${R.wTx}) · Giữa kỳ (hệ số ${R.wGk}) · Cuối kỳ (hệ số ${R.wCk}). Điểm chỉ hiển thị cho học sinh sau khi BGH duyệt.</div>
-  <div class="table-wrap"><table><thead><tr><th>STT</th><th>Mã HS</th><th class="left">Họ và tên</th>${Array.from({ length: R.txCols }, (_, i) => `<th>TX${i + 1}</th>`).join('')}<th>GK</th><th>CK</th><th>ĐTB</th><th>Trạng thái</th></tr></thead><tbody id="scBody">${scoreRows()}</tbody></table></div></div>`);
-};
+  const R = rules(), [cid, sb] = state.asg.split('|');
+  const sel = `<select onchange="state.asg=this.value;go('${mode}')">${opts(as.map(a => [`${a.classId}|${a.sub}`, `Lớp ${a.classId} – ${subj(a.sub).name}`]), state.asg)}</select>${hkSelect()}`;
+  const note = upd
+    ? `<div class="notice warn">Bạn đang cập nhật điểm <b>đã được duyệt</b>. Khi lưu thay đổi, hệ thống yêu cầu nhập lý do giải trình, ghi vào lịch sử sửa điểm và chuyển bảng điểm về trạng thái <b>Đã gửi</b> để Ban giám hiệu duyệt lại. Trong thời gian chờ duyệt, học sinh vẫn thấy điểm đã duyệt trước đó.</div>`
+    : `<div class="notice">Thang điểm 0–10 · ${R.txCols} cột thường xuyên (hệ số ${R.wTx}) · Giữa kỳ (hệ số ${R.wGk}) · Cuối kỳ (hệ số ${R.wCk}). Điểm chỉ hiển thị cho học sinh sau khi BGH duyệt.${hasApproved(cid, sb, state.hk) ? ' Bảng điểm đã duyệt được sửa ở mục <a href="#" onclick="go(\'capnhat\');return false">Cập nhật điểm</a>.' : ''}</div>`;
+  const btns = upd
+    ? `<button class="btn btn-warn" onclick="A.saveScores(false)">💾 Lưu cập nhật & gửi duyệt lại</button>`
+    : `<button class="btn btn-warn" onclick="A.saveScores(false)">💾 Lưu điểm</button><button class="btn btn-success" onclick="A.saveScores(true)">📨 Chốt & gửi BGH duyệt</button>`;
+  const logs = upd ? DB.logs.filter(l => l.cid === cid && l.sub === sb && l.hk === state.hk).slice(0, 10) : [];
+  content(`${title(ic, ttl)}
+  <div class="card"><div class="toolbar">${sel}<span class="grow"></span>${btns}</div>${note}
+  <div class="table-wrap"><table><thead><tr><th>STT</th><th>Mã HS</th><th class="left">Họ và tên</th>${Array.from({ length: R.txCols }, (_, i) => `<th>TX${i + 1}</th>`).join('')}<th>GK</th><th>CK</th><th>ĐTB</th><th>Trạng thái</th></tr></thead><tbody id="scBody">${scoreRows()}</tbody></table></div></div>
+  ${upd ? `<div class="card"><h3>🕘 Lịch sử cập nhật gần đây của bảng điểm này</h3><div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th class="left">Học sinh</th><th class="left">Điểm cũ</th><th class="left">Điểm mới</th><th class="left">Lý do</th></tr></thead><tbody>${logs.map(l => `<tr><td>${esc(l.time)}</td><td class="left">${esc(l.sname || '')}</td><td class="left">${esc(l.old || '')}</td><td class="left">${esc(l.neu || '')}</td><td class="left">${esc(l.reason || '')}</td></tr>`).join('') || '<tr><td colspan="5">Chưa có lần cập nhật nào</td></tr>'}</tbody></table></div></div>` : ''}`);
+}
+PAGES.gv.nhapdiem = () => scorePage('nhapdiem');
+PAGES.gv.capnhat = () => scorePage('capnhat');
 function scoreRows() {
   const [cid, sb] = state.asg.split('|'), hk = state.hk, R = rules();
   const inp = (sid, k, v) => `<td><input class="sc" type="number" min="0" max="10" step="0.1" data-sid="${sid}" data-k="${k}" value="${isNum(v) ? v : ''}" ${(rec(sid, sb, hk) || {}).status === 'pending' || (stu(sid) || {}).trangThai === 'Nghỉ học' ? 'disabled' : ''} oninput="A.live('${sid}')"></td>`;
@@ -373,26 +366,15 @@ A.saveScores = submit => {
   });
   if (errs.length) return toast(`Lỗi: ${errs[0]}${errs.length > 1 ? ` (và ${errs.length - 1} lỗi khác)` : ''}`, 'err');
   const changed = list.filter(s => { const r = rec(s.id, sb, hk); return JSON.stringify(rows[s.id]) !== JSON.stringify(r ? r.draft : { tx: Array(R.txCols).fill(null), gk: null, ck: null }); });
+  const upd = state.page === 'capnhat';
+  if (changed.some(s => { const r = rec(s.id, sb, hk); const ap = !!r && r.status === 'approved'; return upd ? !ap : ap; }))
+    return toast(upd ? 'Mục Cập nhật điểm chỉ dùng cho điểm đã được duyệt; điểm chưa duyệt hãy sửa ở mục Nhập điểm' : 'Điểm đã được duyệt, hãy sửa ở mục Cập nhật điểm', 'err');
   const needReason = changed.some(s => { const r = rec(s.id, sb, hk); return r && r.status === 'approved'; });
-  const apply = reason => {
-    list.forEach(s => {
-      const key = `${s.id}|${sb}|${hk}`, r = DB.scores[key], nd = rows[s.id];
-      if (changed.includes(s)) {
-        addLog({ by: S.ref, byName: S.name, sid: s.id, sname: s.name, cid, sub: sb, hk, old: brief(r && r.draft), neu: brief(nd), reason: reason || '' });
-        if (!r) DB.scores[key] = { draft: nd, pub: null, status: 'draft', reason: reason || '' };
-        else {
-          r.draft = nd; if (reason) r.reason = reason;
-          // Sửa điểm đã duyệt: lưu và chuyển sang Đã gửi để BGH duyệt lại (use case Cập nhật điểm, bước 6)
-          if (r.status === 'approved') { r.status = 'pending'; r.sentAt = todayISO(); }
-          else if (r.status === 'rejected') r.status = 'draft';
-        }
-      }
-      if (submit) { const x = DB.scores[key]; if (x && (x.status === 'draft' || x.status === 'rejected')) { x.status = 'pending'; x.sentAt = todayISO(); x.rejectReason = ''; } }
-    });
-    saveDB(); toast(submit ? 'Đã chốt điểm và gửi Ban giám hiệu duyệt 📨' : 'Đã lưu điểm ✔'); go('nhapdiem');
-  };
+  const apply = reason => act('save_scores', { cid, sub: sb, hk, rows, submit: !!submit, reason: reason || '' },
+    submit ? 'Đã chốt điểm và gửi Ban giám hiệu duyệt 📨' : upd ? 'Đã lưu cập nhật, chờ Ban giám hiệu duyệt lại 📨' : 'Đã lưu điểm ✔');
   if (needReason) modal('📝 Lý do giải trình chỉnh sửa điểm', `<div class="notice warn">Bạn đang chỉnh sửa điểm đã duyệt. Vui lòng nêu lý do để Ban giám hiệu xem xét.</div><textarea id="rsn" rows="4" style="width:100%" placeholder="Ví dụ: Nhập nhầm điểm kiểm tra giữa kỳ của học sinh..."></textarea>`, 'Xác nhận', () => {
-    const t = val('rsn').trim(); if (t.length < 5) { toast('Vui lòng nhập lý do (tối thiểu 5 ký tự)', 'err'); return false; } apply(t);
+    const t = val('rsn').trim(); if (t.length < 5) { toast('Vui lòng nhập lý do (tối thiểu 5 ký tự)', 'err'); return false; }
+    return apply(t);
   }, 'btn-warn');
   else apply('');
 };
@@ -481,16 +463,11 @@ A.previewGroup = i => {
   modal(`👁️ Lớp ${g.cid} – ${esc(subj(g.sub).name)} – HK${g.hk}`, `<div class="table-wrap"><table><thead><tr><th>Mã</th><th class="left">Họ tên</th>${Array.from({ length: R.txCols }, (_, k) => `<th>TX${k + 1}</th>`).join('')}<th>GK</th><th>CK</th><th>ĐTB</th><th>Điểm đã duyệt trước</th></tr></thead><tbody>
   ${g.keys.map(k => { const [sid] = k.split('|'), r = DB.scores[k], d = r.draft; return `<tr><td>${sid}</td><td class="left">${esc(stu(sid).name)}</td>${Array.from({ length: R.txCols }, (_, x) => `<td>${fmt((d.tx || [])[x])}</td>`).join('')}<td>${fmt(d.gk)}</td><td>${fmt(d.ck)}</td><td><b>${fmt(calcAvg(d))}</b></td><td>${r.pub ? fmt(calcAvg(r.pub)) : '—'}</td></tr>`; }).join('')}</tbody></table></div>`);
 };
-A.approve = i => {
-  const g = A._pg[i];
-  g.keys.forEach(k => { const r = DB.scores[k]; if (r.status !== 'pending') return; r.pub = clone(r.draft); r.status = 'approved'; r.rejectReason = ''; r.approvedBy = S.ref; r.approvedAt = todayISO(); });
-  addLog({ by: S.ref, byName: S.name, cid: g.cid, sub: g.sub, hk: g.hk, note: `BGH duyệt ${g.keys.length} bảng điểm lớp ${g.cid}` });
-  saveDB(); toast('Đã duyệt và chốt điểm ✔'); go('duyet');
-};
+A.approve = i => { const g = A._pg[i]; act('approve', { cid: g.cid, sub: g.sub, hk: g.hk }, 'Đã duyệt và chốt điểm ✔'); };
 A.reject = i => modal('✖ Từ chối bảng điểm', '<textarea id="rj" rows="4" style="width:100%" placeholder="Nêu lý do để giáo viên chỉnh sửa..."></textarea>', 'Từ chối', () => {
   const t = val('rj').trim(); if (!t) { toast('Hãy nhập lý do từ chối', 'err'); return false; }
-  const g = A._pg[i]; g.keys.forEach(k => { DB.scores[k].status = 'rejected'; DB.scores[k].rejectReason = t; });
-  addLog({ by: S.ref, byName: S.name, cid: g.cid, sub: g.sub, hk: g.hk, note: `BGH từ chối lớp ${g.cid}: ${t}` }); saveDB(); toast('Đã từ chối, giáo viên sẽ chỉnh sửa lại', 'info'); go('duyet');
+  const g = A._pg[i];
+  return act('reject', { cid: g.cid, sub: g.sub, hk: g.hk, reason: t }, 'Đã từ chối, giáo viên sẽ chỉnh sửa lại');
 }, 'btn-danger');
 
 /* ============================== QUẢN TRỊ VIÊN ============================== */
@@ -507,36 +484,55 @@ PAGES.admin.taikhoan = () => {
   const list = DB.users.filter(u => (!f.role || u.role === f.role) && (u.username + ' ' + u.name).toLowerCase().includes(f.q.toLowerCase())).slice(0, 200);
   content(`${title('🔑', 'Quản lý tài khoản & phân quyền')}<div class="card"><div class="toolbar">
   <input placeholder="🔍 Tìm tài khoản / tên" value="${esc(f.q)}" oninput="state.uf={q:this.value,role:state.uf?state.uf.role:''};A.keepFocus('taikhoan')">
-  <select onchange="state.uf={q:state.uf?state.uf.q:'',role:this.value};go('taikhoan')">${opts([['', 'Tất cả vai trò'], ...Object.entries(ROLE_NAME)], f.role)}</select><span class="grow"></span>
-  <button class="btn btn-success" onclick="A.addTeacher()">➕ Thêm giáo viên</button></div>
+  <select onchange="state.uf={q:state.uf?state.uf.q:'',role:this.value};go('taikhoan')">${opts([['', 'Tất cả vai trò'], ...Object.entries(ROLE_NAME)], f.role)}</select><span class="grow"></span></div>
   <div class="table-wrap"><table><thead><tr><th class="left">Tên đăng nhập</th><th class="left">Họ tên</th><th>Vai trò</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
   ${list.map(u => `<tr><td class="left"><b>${esc(u.username)}</b></td><td class="left">${esc(u.name)}</td>
   <td>${u.role === 'hs' || u.role === 'gv' ? ROLE_NAME[u.role] : `<select onchange="A.setRole('${u.username}',this.value)">${opts([['bgh', 'Ban giám hiệu'], ['admin', 'Quản trị viên']], u.role)}</select>`}</td>
   <td>${u.locked ? '<span class="badge b-kem">Đã khóa</span>' : '<span class="badge b-tot">Hoạt động</span>'}</td>
-  <td><button class="btn btn-sm btn-warn" onclick="A.resetPw('${u.username}')">🔄 Cấp lại MK</button>${u.role === 'gv' ? ` <button class="btn btn-sm btn-info" onclick="A.editTeacher('${u.ref}')">✏️ Sửa</button> <button class="btn btn-sm btn-danger" onclick="A.delTeacher('${u.ref}')">🗑️ Xóa</button>` : ''} <button class="btn btn-sm ${u.locked ? 'btn-success' : 'btn-danger'}" onclick="A.toggleLock('${u.username}')">${u.locked ? '🔓 Mở khóa' : '🔒 Khóa'}</button></td></tr>`).join('')}
-  </tbody></table></div><p><small>Hiển thị tối đa 200 tài khoản. Mật khẩu cấp lại mặc định: 123.</small></p></div>`);
+  <td><button class="btn btn-sm btn-warn" onclick="A.resetPw('${u.username}')">🔄 Cấp lại MK</button> <button class="btn btn-sm ${u.locked ? 'btn-success' : 'btn-danger'}" onclick="A.toggleLock('${u.username}')">${u.locked ? '🔓 Mở khóa' : '🔒 Khóa'}</button></td></tr>`).join('')}
+  </tbody></table></div><p><small>Hiển thị tối đa 200 tài khoản. Mật khẩu cấp lại mặc định: 123. Thêm/sửa/xóa giáo viên ở mục <a href="#" onclick="go('giaovien');return false">Giáo viên</a>.</small></p></div>`);
+};
+PAGES.admin.giaovien = () => {
+  const q = (state.tq || '').toLowerCase();
+  const list = DB.teachers.filter(t => (t.id + ' ' + t.name).toLowerCase().includes(q));
+  content(`${title('👩‍🏫', 'Quản lý giáo viên')}<div class="card"><div class="toolbar">
+  <input placeholder="🔍 Tìm mã / tên giáo viên" value="${esc(state.tq || '')}" oninput="state.tq=this.value;A.keepFocus('giaovien')"><span class="grow"></span>
+  <button class="btn btn-success" onclick="A.addTeacher()">➕ Thêm giáo viên</button></div>
+  <div class="table-wrap"><table><thead><tr><th>Mã GV</th><th class="left">Họ và tên</th><th>Tài khoản</th><th>Số lớp–môn phân công</th><th>GVCN lớp</th><th>Thao tác</th></tr></thead><tbody>
+  ${list.map(t => { const acc = DB.users.find(u => u.ref === t.id), n = DB.assign.filter(a => a.teacher === t.id).length, cn = DB.classes.filter(c => c.gvcn === t.id).map(c => c.id).join(', ');
+    return `<tr><td>${esc(t.id)}</td><td class="left">${esc(t.name)}</td><td>${acc ? esc(acc.username) + (acc.locked ? ' <span class="badge b-kem">Đã khóa</span>' : '') : '—'}</td><td>${n}</td><td>${cn || '—'}</td>
+    <td><button class="btn btn-sm btn-info" onclick="A.editTeacher('${t.id}')">✏️ Sửa</button> <button class="btn btn-sm btn-danger" onclick="A.delTeacher('${t.id}')">🗑️ Xóa</button></td></tr>`; }).join('') || '<tr><td colspan="6">Không có giáo viên phù hợp</td></tr>'}
+  </tbody></table></div><p><small>Khóa / cấp lại mật khẩu tài khoản giáo viên ở mục <a href="#" onclick="go('taikhoan');return false">Tài khoản & phân quyền</a>.</small></p></div>`);
 };
 A.keepFocus = p => { go(p); const i = document.querySelector('.toolbar input'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
-A.setRole = (u, r) => { const x = DB.users.find(a => a.username === u); if (x.username === S.username && r !== 'admin') { toast('Không thể tự hạ quyền chính mình', 'err'); return go('taikhoan'); } x.role = r; saveDB(); toast('Đã cập nhật phân quyền'); };
-A.resetPw = u => { if (confirm('Cấp lại mật khẩu về 123 cho ' + u + '?')) { DB.users.find(a => a.username === u).password = '123'; saveDB(); toast('Đã cấp lại mật khẩu: 123'); } };
-A.toggleLock = u => { const x = DB.users.find(a => a.username === u); if (x.username === S.username) return toast('Không thể khóa chính mình', 'err'); x.locked = !x.locked; saveDB(); go('taikhoan'); };
+A.setRole = async (u, r) => {
+  if (u.toLowerCase() === S.username.toLowerCase() && r !== 'admin') { toast('Không thể tự hạ quyền chính mình', 'err'); return go('taikhoan'); }
+  if (!await act('set_role', { username: u, role: r }, 'Đã cập nhật phân quyền')) go('taikhoan');
+};
+A.resetPw = u => { if (confirm('Cấp lại mật khẩu về 123 cho ' + u + '?')) act('reset_pw', { username: u }, 'Đã cấp lại mật khẩu: 123'); };
+A.toggleLock = u => {
+  if (u.toLowerCase() === S.username.toLowerCase()) return toast('Không thể khóa chính mình', 'err');
+  act('toggle_lock', { username: u });
+};
 A.editTeacher = id => {
   const t = tea(id);
   modal('✏️ Sửa giáo viên ' + id, `<div class="form-grid"><label>Họ và tên<input id="tn" value="${esc(t.name)}"></label></div>`, 'Lưu', () => {
     const n = val('tn').trim(); if (!n) { toast('Nhập họ tên', 'err'); return false; }
-    t.name = n; DB.users.find(u => u.ref === id).name = n; saveDB(); toast('Đã cập nhật giáo viên'); go('taikhoan');
+    return act('edit_teacher', { id, name: n }, 'Đã cập nhật giáo viên');
   });
 };
 A.delTeacher = id => {
   if (DB.assign.some(a => a.teacher === id)) return toast('Giáo viên đang có phân công, hãy đổi phân công trước', 'err');
   if (DB.classes.some(c => c.gvcn === id)) return toast('Giáo viên đang là GVCN, hãy đổi GVCN trước', 'err');
   if (!confirm('Xóa giáo viên ' + id + '?')) return;
-  DB.teachers = DB.teachers.filter(t => t.id !== id); DB.users = DB.users.filter(u => u.ref !== id); saveDB(); toast('Đã xóa giáo viên'); go('taikhoan');
+  act('del_teacher', { id }, 'Đã xóa giáo viên');
 };
-A.addTeacher = () => modal('➕ Thêm giáo viên', `<div class="form-grid"><label>Họ và tên<input id="tn"></label></div><p><small>Tài khoản được tạo tự động, mật khẩu mặc định 123.</small></p>`, 'Thêm', () => {
+A.addTeacher = () => modal('➕ Thêm giáo viên', `<div class="form-grid"><label>Họ và tên<input id="tn"></label></div><p><small>Tài khoản được tạo tự động, mật khẩu mặc định 123.</small></p>`, 'Thêm', async () => {
   const n = val('tn').trim(); if (!n) { toast('Nhập họ tên', 'err'); return false; }
-  let k = DB.teachers.length + 1, id; do { id = 'gv' + pad(k++); } while (DB.users.some(u => u.username === id));
-  DB.teachers.push({ id, name: n }); DB.users.push({ username: id, password: '123', role: 'gv', name: n, ref: id, locked: false }); saveDB(); toast('Đã tạo tài khoản ' + id); go('taikhoan');
+  const before = new Set(DB.teachers.map(t => t.id));
+  const ok = await act('add_teacher', { name: n });
+  if (ok) { const t = DB.teachers.find(x => !before.has(x.id)); toast(t ? 'Đã tạo tài khoản ' + t.id + ' (mật khẩu 123)' : 'Đã thêm giáo viên'); }
+  return ok;
 });
 
 PAGES.admin.hocsinh = () => {
@@ -555,50 +551,36 @@ A.studentForm = id => {
   const s = id ? stu(id) : { name: '', dob: '2011-01-01', gender: 'Nam', classId: DB.classes[0] && DB.classes[0].id };
   modal(id ? '✏️ Sửa học sinh ' + id : '➕ Thêm học sinh', `<div class="form-grid"><label>Họ và tên<input id="sn" value="${esc(s.name)}"></label><label>Ngày sinh<input id="sd" type="date" value="${s.dob}"></label>
   <label>Giới tính<select id="sg">${opts([['Nam', 'Nam'], ['Nữ', 'Nữ']], s.gender)}</select></label>
-  <label>Lớp<select id="sc">${opts(DB.classes.map(c => [c.id, c.id]), s.classId)}</select></label></div>`, 'Lưu', () => {
+  <label>Lớp<select id="sc">${opts(DB.classes.map(c => [c.id, c.id]), s.classId)}</select></label></div>`, 'Lưu', async () => {
     const n = val('sn').trim(); if (!n || !val('sd')) { toast('Nhập đủ họ tên và ngày sinh', 'err'); return false; }
-    if (id) {
-      const nc = val('sc');
-      if (nc && nc !== s.classId) { // Chuyển lớp (RB9: không vượt sĩ số tối đa)
-        if (activeOf(nc).length >= MAX_SI_SO) { toast('Lớp đã đủ sĩ số tối đa ' + MAX_SI_SO + ' học sinh', 'err'); return false; }
-        const oc = s.classId; s.classId = nc; s.stt = Math.max(0, ...studentsOf(nc).filter(x => x.id !== id).map(x => x.stt)) + 1;
-        addLog({ by: S.ref, byName: S.name, sid: id, sname: s.name, note: `Chuyển lớp ${oc} → ${nc}` });
-      }
-      Object.assign(s, { name: n, dob: val('sd'), gender: val('sg') }); DB.users.find(u => u.ref === id && u.role === 'hs').name = n;
-    }
-    else {
-      if (activeOf(val('sc')).length >= MAX_SI_SO) { toast('Lớp đã đủ sĩ số tối đa ' + MAX_SI_SO + ' học sinh', 'err'); return false; }
-      const c = cls(val('sc')), stt = Math.max(0, ...studentsOf(c.id).map(x => x.stt)) + 1, nid = GRADE_LETTER[c.grade] + c.num + pad(stt);
-      DB.students.push({ id: nid, stt, classId: c.id, name: n, dob: val('sd'), gender: val('sg') });
-      DB.users.push({ username: nid, password: '123', role: 'hs', name: n, ref: nid, locked: false });
-      toast('Đã tạo học sinh ' + nid);
-    }
-    saveDB(); go('hocsinh');
+    const before = new Set(DB.students.map(x => x.id));
+    // Sĩ số tối đa (RB9), mã học sinh, tài khoản và nhật ký chuyển lớp do server.py + CSDL xử lý
+    const ok = await act('student_save', { id: id || null, name: n, dob: val('sd'), gender: val('sg'), classId: val('sc') }, id ? 'Đã cập nhật học sinh ' + id : '');
+    if (ok && !id) { const x = DB.students.find(y => !before.has(y.id)); toast(x ? 'Đã tạo học sinh ' + x.id + ' (mật khẩu 123)' : 'Đã thêm học sinh'); }
+    return ok;
   });
 };
-A.toggleStudent = id => {
-  const s = stu(id), now = s.trangThai === 'Nghỉ học' ? 'Đang học' : 'Nghỉ học';
-  s.trangThai = now; addLog({ by: S.ref, byName: S.name, sid: id, sname: s.name, note: `Đặt trạng thái học sinh: ${now}` });
-  saveDB(); toast('Đã cập nhật trạng thái học sinh'); go('hocsinh');
-};
+A.toggleStudent = id => act('toggle_student', { id }, 'Đã cập nhật trạng thái học sinh');
 A.delStudent = id => {
-  if (hasScores(id)) return toast('Học sinh đã có dữ liệu điểm, không thể xóa', 'err');
   if (!confirm('Xóa học sinh ' + id + '?')) return;
-  DB.students = DB.students.filter(s => s.id !== id);
-  DB.users = DB.users.filter(u => u.ref !== id);
-  saveDB(); toast('Đã xóa học sinh ' + id); go('hocsinh');
+  act('del_student', { id }, 'Đã xóa học sinh ' + id);   // server chặn nếu học sinh đã có điểm
 };
 
 PAGES.admin.lop = () => content(`${title('🏫', 'Lớp học & giáo viên chủ nhiệm')}<div class="card"><div class="toolbar"><span class="grow"></span><button class="btn btn-success" onclick="A.addClass()">➕ Thêm lớp</button></div>
   <div class="table-wrap"><table><thead><tr><th>Lớp</th><th>Khối</th><th>Sĩ số</th><th>Giáo viên chủ nhiệm</th><th>Thao tác</th></tr></thead><tbody>
   ${DB.classes.map(c => `<tr><td><b>${c.id}</b></td><td>${c.grade}</td><td>${activeOf(c.id).length}</td><td><select onchange="A.setGvcn('${c.id}',this.value)">${opts([['', '— Chưa có —'], ...DB.teachers.map(t => [t.id, t.name])], c.gvcn)}</select></td>
   <td><button class="btn btn-sm btn-danger" onclick="A.delClass('${c.id}')">🗑️ Xóa</button></td></tr>`).join('')}</tbody></table></div></div>`);
-A.setGvcn = (c, t) => { cls(c).gvcn = t; saveDB(); toast('Đã cập nhật GVCN'); };
+A.setGvcn = async (c, t) => { if (!await act('set_gvcn', { cid: c, gv: t }, 'Đã cập nhật GVCN')) go('lop'); };
 A.addClass = () => modal('➕ Thêm lớp', `<div class="form-grid"><label>Khối<select id="cg">${opts([[10, 'Khối 10'], [11, 'Khối 11'], [12, 'Khối 12']], 10)}</select></label><label>Số lớp<input id="cn" type="number" min="1" value="1"></label></div>`, 'Thêm', () => {
-  const g = +val('cg'), n = +val('cn'), id = `${g}-${n}`; if (!n || cls(id)) { toast('Lớp đã tồn tại hoặc không hợp lệ', 'err'); return false; }
-  DB.classes.push({ id, grade: g, num: n, gvcn: '' }); DB.subjects.forEach(s => [1, 2].forEach(hk => { const a = DB.assign.find(x => x.sub === s.id && x.hk === hk); if (a) DB.assign.push({ classId: id, sub: s.id, hk, teacher: a.teacher }); })); saveDB(); go('lop');
+  const g = +val('cg'), n = +val('cn'), id = `${g}-${n}`; if (!(n >= 1) || cls(id)) { toast('Lớp đã tồn tại hoặc không hợp lệ', 'err'); return false; }
+  return act('add_class', { grade: g, num: n }, 'Đã thêm lớp ' + id);
 });
-A.delClass = id => { if (studentsOf(id).length) return toast('Lớp còn học sinh, không thể xóa', 'err'); if (DB.assign.some(a => a.classId === id)) return toast('Lớp còn phân công giảng dạy, hãy xóa phân công trước', 'err'); DB.classes = DB.classes.filter(c => c.id !== id); DB.assign = DB.assign.filter(a => a.classId !== id); saveDB(); go('lop'); };
+A.delClass = id => {
+  if (studentsOf(id).length) return toast('Lớp còn học sinh, không thể xóa', 'err');
+  if (DB.assign.some(a => a.classId === id)) return toast('Lớp còn phân công giảng dạy, hãy xóa phân công trước', 'err');
+  if (!confirm('Xóa lớp ' + id + '?')) return;
+  act('del_class', { id }, 'Đã xóa lớp ' + id);
+};
 
 PAGES.admin.mon = () => content(`${title('📚', 'Môn học')}<div class="card"><div class="toolbar"><input id="ms" placeholder="Tên môn học mới"><input id="mh" type="number" min="0.5" step="0.5" value="1" title="Hệ số môn" style="width:120px"><input id="mt" type="number" min="1" value="2" title="Số tiết" style="width:110px"><button class="btn btn-success" onclick="A.addSubject()">➕ Thêm môn</button></div>
   <div class="table-wrap"><table><thead><tr><th>Mã môn</th><th class="left">Tên môn</th><th>Hệ số</th><th>Số tiết</th><th>Thao tác</th></tr></thead><tbody>${DB.subjects.map(s => `<tr><td>${s.id}</td><td class="left">${esc(s.name)}</td><td>${s.heSoMon || 1}</td><td>${s.soTiet || 2}</td><td><button class="btn btn-sm btn-info" onclick="A.editSubject('${s.id}')">✏️ Sửa</button> <button class="btn btn-sm btn-danger" onclick="A.delSubject('${s.id}')">🗑️ Xóa</button></td></tr>`).join('')}</tbody></table></div></div>`);
@@ -609,17 +591,21 @@ A.editSubject = id => {
     if (!n) { toast('Nhập tên môn', 'err'); return false; }
     if (!(hs > 0)) { toast('Hệ số môn phải lớn hơn 0', 'err'); return false; }
     const st = Number(val('et')); if (!(st > 0)) { toast('Số tiết phải lớn hơn 0', 'err'); return false; }
-    s.name = n; s.heSoMon = hs; s.soTiet = st; saveDB(); toast('Đã cập nhật môn học'); go('mon');
+    return act('edit_subject', { id, name: n, heSoMon: hs, soTiet: st }, 'Đã cập nhật môn học');
   });
 };
 A.addSubject = () => {
   const n = val('ms').trim(); if (!n) return toast('Nhập tên môn', 'err');
   const hs = Number(val('mh')); if (!(hs > 0)) return toast('Hệ số môn phải lớn hơn 0', 'err');
   const st = Number(val('mt')); if (!(st > 0)) return toast('Số tiết phải lớn hơn 0', 'err');
-  const id = n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '') || 'mon' + Date.now();
-  if (subj(id)) return toast('Môn học đã tồn tại', 'err'); DB.subjects.push({ id, name: n, heSoMon: hs, soTiet: st }); saveDB(); go('mon');
+  const id = (n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '') || 'mon' + Date.now()).slice(0, 20);   // maMon NVARCHAR(20)
+  if (subj(id)) return toast('Môn học đã tồn tại', 'err');
+  act('add_subject', { id, name: n, heSoMon: hs, soTiet: st }, 'Đã thêm môn ' + n);
 };
-A.delSubject = id => { if (DB.assign.some(a => a.sub === id) || Object.keys(DB.scores).some(k => k.split('|')[1] === id)) return toast('Môn học đang có phân công hoặc điểm, không thể xóa', 'err'); if (!confirm('Xóa môn học này?')) return; DB.subjects = DB.subjects.filter(s => s.id !== id); DB.assign = DB.assign.filter(a => a.sub !== id); Object.keys(DB.scores).filter(k => k.split('|')[1] === id).forEach(k => delete DB.scores[k]); saveDB(); go('mon'); };
+A.delSubject = id => {
+  if (!confirm('Xóa môn học này?')) return;
+  act('del_subject', { id }, 'Đã xóa môn học');   // server chặn nếu môn đang có phân công hoặc điểm
+};
 
 PAGES.admin.phancong = () => {
   const cf = state.pc || '', hk = state.pchk || 1;
@@ -632,32 +618,36 @@ PAGES.admin.phancong = () => {
   ${list.map(a => `<tr><td>${a.classId}</td><td>${esc(subj(a.sub).name)}</td><td>HK${a.hk}</td><td><select onchange="A.chgAssign('${a.classId}','${a.sub}',${a.hk},this.value)">${opts(DB.teachers.map(t => [t.id, t.name]), a.teacher)}</select></td>
   <td><button class="btn btn-sm btn-danger" onclick="A.delAssign('${a.classId}','${a.sub}',${a.hk})">🗑️</button></td></tr>`).join('') || '<tr><td colspan="5">Chưa có phân công</td></tr>'}</tbody></table></div></div>`);
 };
-A.chgAssign = (c, s, hk, t) => { DB.assign.find(a => a.classId === c && a.sub === s && a.hk === hk).teacher = t; saveDB(); toast('Đã đổi giáo viên'); };
+A.chgAssign = async (c, s, hk, t) => { if (!await act('chg_assign', { cid: c, sub: s, hk, teacher: t }, 'Đã đổi giáo viên')) go('phancong'); };
 A.delAssign = (c, s, hk) => {
-  if (gradedGroup(c, s, hk)) return toast('Lớp–môn này đã có điểm trong học kỳ, không thể xóa phân công', 'err');
-  DB.assign = DB.assign.filter(a => !(a.classId === c && a.sub === s && a.hk === hk)); saveDB(); go('phancong');
+  if (!confirm(`Xóa phân công lớp ${c} – ${subj(s).name} – HK${hk}?`)) return;
+  act('del_assign', { cid: c, sub: s, hk }, 'Đã xóa phân công');   // server chặn nếu đã có điểm
 };
 A.addAssign = () => modal('➕ Thêm phân công', `<div class="form-grid"><label>Lớp<select id="pl">${opts(DB.classes.map(c => [c.id, c.id]), '')}</select></label><label>Môn<select id="pm">${opts(DB.subjects.map(s => [s.id, s.name]), '')}</select></label>
   <label>Học kỳ<select id="ph">${opts([[1, 'Học kỳ 1'], [2, 'Học kỳ 2']], state.pchk || 1)}</select></label><label>Giáo viên<select id="pt">${opts(DB.teachers.map(t => [t.id, t.name]), '')}</select></label></div>`, 'Thêm', () => {
-  const cid = val('pl'), sb = val('pm'), hk = +val('ph');
+  const cid = val('pl'), sb = val('pm'), hk = +val('ph'), t = val('pt');
+  if (!cid || !sb || !t) { toast('Chọn đủ lớp, môn và giáo viên', 'err'); return false; }
   if (DB.assign.some(a => a.classId === cid && a.sub === sb && a.hk === hk)) { toast('Lớp–môn này đã được phân công trong học kỳ đã chọn', 'err'); return false; }
-  DB.assign.push({ classId: cid, sub: sb, hk, teacher: val('pt') }); saveDB(); toast('Đã thêm phân công'); go('phancong');
+  return act('add_assign', { cid, sub: sb, hk, teacher: t }, 'Đã thêm phân công');
 });
 
 PAGES.admin.kyhoc = () => content(`${title('🗓️', 'Năm học & học kỳ')}
-  <div class="card"><h3>Năm học hiện hành</h3><div class="toolbar"><input id="yr" value="${esc(DB.settings.year)}"><button class="btn btn-success" onclick="DB.settings.year=val('yr');saveDB();$('#yearChip').textContent='Năm học '+DB.settings.year;toast('Đã lưu năm học')">💾 Lưu</button></div></div>
+  <div class="card"><h3>Năm học hiện hành</h3><div class="toolbar"><input id="yr" value="${esc(DB.settings.year)}"><button class="btn btn-success" onclick="A.saveYear()">💾 Lưu</button></div></div>
   ${[1, 2].map(hk => `<div class="card"><h3>Học kỳ ${hk}</h3>
   <div class="form-grid"><label>Ngày bắt đầu<input type="date" id="hs${hk}" value="${hkSet(hk).start}"></label><label>Ngày kết thúc<input type="date" id="he${hk}" value="${hkSet(hk).end}"></label></div><br>
   <button class="btn btn-success" onclick="A.saveWindow(${hk})">💾 Lưu học kỳ ${hk}</button></div>`).join('')}`);
+A.saveYear = async () => {
+  const y = val('yr').trim(); if (!y) return toast('Nhập năm học', 'err');
+  if (await act('save_year', { year: y }, 'Đã lưu năm học')) $('#yearChip').textContent = 'Năm học ' + DB.settings.year;
+};
 A.saveWindow = hk => {
   const s = val('hs' + hk), e = val('he' + hk);
   if (!s || !e || s >= e) return toast('Ngày kết thúc phải sau ngày bắt đầu', 'err');   // RB2
   const o = hkSet(hk === 1 ? 2 : 1);
   if (s <= o.end && o.start <= e) return toast('Thời gian học kỳ không được chồng lấn với học kỳ còn lại', 'err');   // RB4
-  hkSet(hk).start = s; hkSet(hk).end = e; addLog({ by: S.ref, byName: S.name, hk, note: `Đặt thời gian HK${hk}: ${fmtDate(s)} → ${fmtDate(e)}` }); saveDB(); toast('Đã lưu học kỳ');
+  act('save_window', { hk, start: s, end: e }, 'Đã lưu học kỳ');
 };
 
 /* ----------------------------- KHỞI ĐỘNG ----------------------------- */
-loadDB();
-const saved = sessionStorage.getItem('ht_user');
-if (saved) { const u = DB.users.find(x => x.username === saved); if (u && !u.locked) { S = u; enterApp(); } }
+// Còn phiên đăng nhập trong tab này thì tải lại dữ liệu; phiên hết hạn (server khởi động lại) thì về màn đăng nhập
+if (TOKEN) loadDB().then(enterApp).catch(e => { endSession(); toast(e.message, 'err'); });

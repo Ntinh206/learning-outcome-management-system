@@ -6,54 +6,129 @@ USE QLKQ_HanThuyen;
 GO
 
 CREATE TABLE TaiKhoan (
-  maTK INT IDENTITY(1,1) PRIMARY KEY, tenDangNhap NVARCHAR(50) NOT NULL UNIQUE, matKhau NVARCHAR(200) NOT NULL,
+  maTK INT IDENTITY(1,1) PRIMARY KEY,
+  tenDangNhap NVARCHAR(50) NOT NULL UNIQUE,
+  matKhau NVARCHAR(200) NOT NULL,
   vaiTro NVARCHAR(20) NOT NULL CHECK (vaiTro IN (N'Quản trị',N'Ban giám hiệu',N'Giáo viên',N'Học sinh')),
-  trangThai NVARCHAR(20) NOT NULL DEFAULT N'Hoạt động' CHECK (trangThai IN (N'Hoạt động',N'Khóa')));
-CREATE TABLE GiaoVien (maGV NVARCHAR(20) PRIMARY KEY, hoTen NVARCHAR(100) NOT NULL, soDienThoai NVARCHAR(20), email NVARCHAR(100), chucVu NVARCHAR(50),
-  maTK INT NOT NULL UNIQUE REFERENCES TaiKhoan(maTK));
-CREATE TABLE NamHoc (maNamHoc NVARCHAR(20) PRIMARY KEY, tenNamHoc NVARCHAR(50) NOT NULL, ngayBatDau DATE NOT NULL, ngayKetThuc DATE NOT NULL,
-  CHECK (ngayKetThuc > ngayBatDau));                                                   -- RB2
-CREATE TABLE HocKy (maHK NVARCHAR(20) PRIMARY KEY, tenHK NVARCHAR(50) NOT NULL, ngayBatDau DATE NOT NULL, ngayKetThuc DATE NOT NULL,
+  trangThai NVARCHAR(20) NOT NULL DEFAULT N'Hoạt động' CHECK (trangThai IN (N'Hoạt động',N'Khóa'))
+);
+CREATE TABLE GiaoVien (
+  maGV NVARCHAR(20) PRIMARY KEY,
+  hoTen NVARCHAR(100) NOT NULL,
+  soDienThoai NVARCHAR(20),
+  email NVARCHAR(100),
+  chucVu NVARCHAR(50),
+  maTK INT NOT NULL UNIQUE REFERENCES TaiKhoan(maTK)
+);
+CREATE TABLE NamHoc (
+  maNamHoc NVARCHAR(20) PRIMARY KEY,
+  tenNamHoc NVARCHAR(50) NOT NULL,
+  ngayBatDau DATE NOT NULL,
+  ngayKetThuc DATE NOT NULL,
+  CHECK (ngayKetThuc > ngayBatDau)  -- RB2
+);
+CREATE TABLE HocKy (
+  maHK NVARCHAR(20) PRIMARY KEY,
+  tenHK NVARCHAR(50) NOT NULL,
+  ngayBatDau DATE NOT NULL,
+  ngayKetThuc DATE NOT NULL,
   maNamHoc NVARCHAR(20) NOT NULL REFERENCES NamHoc(maNamHoc),
-  CHECK (ngayKetThuc > ngayBatDau));                                                   -- RB2
-CREATE TABLE LopHoc (maLop NVARCHAR(20) PRIMARY KEY, tenLop NVARCHAR(50) NOT NULL, khoi INT NOT NULL CHECK (khoi IN (10,11,12)),
-  siSo INT NOT NULL DEFAULT 0 CHECK (siSo >= 0 AND siSo <= 45),                        -- RB1, RB9
-  maGV NVARCHAR(20) REFERENCES GiaoVien(maGV));
-CREATE TABLE HocSinh (maHS NVARCHAR(20) PRIMARY KEY, hoTen NVARCHAR(100) NOT NULL, ngaySinh DATE NOT NULL, gioiTinh NVARCHAR(5) CHECK (gioiTinh IN (N'Nam',N'Nữ')),
-  diaChi NVARCHAR(200), trangThai NVARCHAR(20) NOT NULL DEFAULT N'Đang học' CHECK (trangThai IN (N'Đang học',N'Nghỉ học')),
-  stt INT, maLop NVARCHAR(20) NOT NULL REFERENCES LopHoc(maLop), maTK INT NOT NULL UNIQUE REFERENCES TaiKhoan(maTK));
-CREATE TABLE MonHoc (maMon NVARCHAR(20) PRIMARY KEY, tenMon NVARCHAR(100) NOT NULL, soTiet INT NOT NULL DEFAULT 2 CHECK (soTiet > 0),
-  heSoMon DECIMAL(4,2) NOT NULL DEFAULT 1 CHECK (heSoMon > 0));                        -- RB1
-CREATE TABLE BangDiem (maBD INT IDENTITY(1,1) PRIMARY KEY,
+  CHECK (ngayKetThuc > ngayBatDau)  -- RB2
+);
+CREATE TABLE LopHoc (
+  maLop NVARCHAR(20) PRIMARY KEY,
+  tenLop NVARCHAR(50) NOT NULL,
+  khoi INT NOT NULL CHECK (khoi IN (10,11,12)),
+  siSo INT NOT NULL DEFAULT 0 CHECK (siSo >= 0 AND siSo <= 45),  -- RB1, RB9
+  maGV NVARCHAR(20) REFERENCES GiaoVien(maGV)
+);
+CREATE TABLE HocSinh (
+  maHS NVARCHAR(20) PRIMARY KEY,
+  hoTen NVARCHAR(100) NOT NULL,
+  ngaySinh DATE NOT NULL,
+  gioiTinh NVARCHAR(5) CHECK (gioiTinh IN (N'Nam',N'Nữ')),
+  diaChi NVARCHAR(200),
+  trangThai NVARCHAR(20) NOT NULL DEFAULT N'Đang học' CHECK (trangThai IN (N'Đang học',N'Nghỉ học')),
+  stt INT,
+  maLop NVARCHAR(20) NOT NULL REFERENCES LopHoc(maLop),
+  maTK INT NOT NULL UNIQUE REFERENCES TaiKhoan(maTK)
+);
+CREATE TABLE MonHoc (
+  maMon NVARCHAR(20) PRIMARY KEY,
+  tenMon NVARCHAR(100) NOT NULL,
+  soTiet INT NOT NULL DEFAULT 2 CHECK (soTiet > 0),
+  heSoMon DECIMAL(4,2) NOT NULL DEFAULT 1 CHECK (heSoMon > 0)  -- RB1
+);
+CREATE TABLE BangDiem (
+  maBD INT IDENTITY(1,1) PRIMARY KEY,
   trangThai NVARCHAR(20) NOT NULL DEFAULT N'Nháp' CHECK (trangThai IN (N'Nháp',N'Đã gửi',N'Đã duyệt',N'Từ chối')),
-  ngayGui DATE, ngayPheDuyet DATE, lyDoTuChoi NVARCHAR(500), maTKPheDuyet INT REFERENCES TaiKhoan(maTK),
-  CHECK (ngayPheDuyet IS NULL OR ngayGui IS NULL OR ngayPheDuyet >= ngayGui),          -- RB2
-  CHECK (trangThai = N'Nháp' OR ngayGui IS NOT NULL),                                  -- RB6
-  CHECK (trangThai NOT IN (N'Nháp',N'Đã gửi') OR (ngayPheDuyet IS NULL AND maTKPheDuyet IS NULL)), -- gửi lại thì xóa thông tin duyệt cũ
+  ngayGui DATE,
+  ngayPheDuyet DATE,
+  lyDoTuChoi NVARCHAR(500),
+  maTKPheDuyet INT REFERENCES TaiKhoan(maTK),
+  CHECK (ngayPheDuyet IS NULL OR ngayGui IS NULL OR ngayPheDuyet >= ngayGui),  -- RB2
+  CHECK (trangThai = N'Nháp' OR ngayGui IS NOT NULL),  -- RB6
+  CHECK (trangThai NOT IN (N'Nháp',N'Đã gửi') OR (ngayPheDuyet IS NULL AND maTKPheDuyet IS NULL)),  -- gửi lại thì xóa thông tin duyệt cũ
   CHECK (trangThai NOT IN (N'Đã duyệt',N'Từ chối') OR (maTKPheDuyet IS NOT NULL AND ngayPheDuyet IS NOT NULL)),
-  CHECK ((trangThai = N'Từ chối' AND lyDoTuChoi IS NOT NULL AND LTRIM(RTRIM(lyDoTuChoi)) <> N'') OR (trangThai <> N'Từ chối' AND lyDoTuChoi IS NULL)));
-CREATE TABLE PhanCong (maPC INT IDENTITY(1,1) PRIMARY KEY, ngayPhanCong DATE DEFAULT (CAST(GETDATE() AS DATE)),
-  maGV NVARCHAR(20) NOT NULL REFERENCES GiaoVien(maGV), maMon NVARCHAR(20) NOT NULL REFERENCES MonHoc(maMon),
-  maLop NVARCHAR(20) NOT NULL REFERENCES LopHoc(maLop), maHK NVARCHAR(20) NOT NULL REFERENCES HocKy(maHK),
+  CHECK ((trangThai = N'Từ chối' AND lyDoTuChoi IS NOT NULL AND LTRIM(RTRIM(lyDoTuChoi)) <> N'') OR (trangThai <> N'Từ chối'
+      AND lyDoTuChoi IS NULL))
+);
+CREATE TABLE PhanCong (
+  maPC INT IDENTITY(1,1) PRIMARY KEY,
+  ngayPhanCong DATE DEFAULT (CAST(GETDATE() AS DATE)),
+  maGV NVARCHAR(20) NOT NULL REFERENCES GiaoVien(maGV),
+  maMon NVARCHAR(20) NOT NULL REFERENCES MonHoc(maMon),
+  maLop NVARCHAR(20) NOT NULL REFERENCES LopHoc(maLop),
+  maHK NVARCHAR(20) NOT NULL REFERENCES HocKy(maHK),
   maBD INT REFERENCES BangDiem(maBD),
-  UNIQUE (maMon, maLop, maHK));                                                        -- RB3
+  UNIQUE (maMon, maLop, maHK)  -- RB3
+);
 -- SQL Server chỉ cho 1 giá trị NULL trong UNIQUE thường => dùng unique index có lọc
 CREATE UNIQUE INDEX UX_PhanCong_maBD ON PhanCong(maBD) WHERE maBD IS NOT NULL;
-CREATE TABLE Diem (maDiem INT IDENTITY(1,1) PRIMARY KEY,
+CREATE TABLE Diem (
+  maDiem INT IDENTITY(1,1) PRIMARY KEY,
   loaiDiem NVARCHAR(20) NOT NULL CHECK (loaiDiem IN (N'Miệng',N'15 phút',N'1 tiết',N'Giữa kỳ',N'Cuối kỳ')),
-  giaTri DECIMAL(4,2) NOT NULL CHECK (giaTri >= 0 AND giaTri <= 10), heSo DECIMAL(4,2) NOT NULL CHECK (heSo > 0),  -- RB1
-  maBD INT NOT NULL REFERENCES BangDiem(maBD), maHS NVARCHAR(20) NOT NULL REFERENCES HocSinh(maHS));
-CREATE TABLE LichSuSuaDiem (maLS INT IDENTITY(1,1) PRIMARY KEY, diemCu DECIMAL(4,2) NOT NULL, diemMoi DECIMAL(4,2) NOT NULL,
-  thoiGianSua DATETIME2 NOT NULL DEFAULT SYSDATETIME(), lyDo NVARCHAR(500) NOT NULL CHECK (LTRIM(RTRIM(lyDo)) <> N''),
-  maDiem INT NOT NULL REFERENCES Diem(maDiem), maTKSua INT NOT NULL REFERENCES TaiKhoan(maTK),
-  CHECK (diemCu <> diemMoi));                                                          -- RB8
-CREATE TABLE KetQuaHocTap (maKQ INT IDENTITY(1,1) PRIMARY KEY, diemTrungBinh DECIMAL(4,1) NOT NULL, xepLoai NVARCHAR(20) NOT NULL
-  CHECK (xepLoai IN (N'Giỏi',N'Khá',N'Trung bình',N'Yếu',N'Kém')),
-  maHS NVARCHAR(20) NOT NULL REFERENCES HocSinh(maHS), maHK NVARCHAR(20) NOT NULL REFERENCES HocKy(maHK),
-  UNIQUE (maHS, maHK));                                                                -- RB3
+  giaTri DECIMAL(4,2) NOT NULL CHECK (giaTri >= 0 AND giaTri <= 10),
+  heSo DECIMAL(4,2) NOT NULL CHECK (heSo > 0),  -- RB1
+  maBD INT NOT NULL REFERENCES BangDiem(maBD),
+  maHS NVARCHAR(20) NOT NULL REFERENCES HocSinh(maHS)
+);
+CREATE TABLE LichSuSuaDiem (
+  maLS INT IDENTITY(1,1) PRIMARY KEY,
+  diemCu DECIMAL(4,2) NOT NULL,
+  diemMoi DECIMAL(4,2) NOT NULL,
+  thoiGianSua DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+  lyDo NVARCHAR(500) NOT NULL CHECK (LTRIM(RTRIM(lyDo)) <> N''),
+  maDiem INT NOT NULL REFERENCES Diem(maDiem),
+  maTKSua INT NOT NULL REFERENCES TaiKhoan(maTK),
+  CHECK (diemCu <> diemMoi)  -- RB8
+);
+CREATE TABLE KetQuaHocTap (
+  maKQ INT IDENTITY(1,1) PRIMARY KEY,
+  diemTrungBinh DECIMAL(4,1) NOT NULL,
+  xepLoai NVARCHAR(20) NOT NULL CHECK (xepLoai IN (N'Giỏi',N'Khá',N'Trung bình',N'Yếu',N'Kém')),
+  maHS NVARCHAR(20) NOT NULL REFERENCES HocSinh(maHS),
+  maHK NVARCHAR(20) NOT NULL REFERENCES HocKy(maHK),
+  UNIQUE (maHS, maHK)  -- RB3
+);
+
+-- Nhật ký hệ thống: các thao tác của quản trị / ban giám hiệu (duyệt, từ chối, chuyển lớp, đổi học kỳ...). Lịch sử sửa điểm nằm ở LichSuSuaDiem
+CREATE TABLE NhatKy (
+  maNK INT IDENTITY(1,1) PRIMARY KEY,
+  thoiGian DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+  ghiChu NVARCHAR(500) NOT NULL,
+  maTK INT NULL REFERENCES TaiKhoan(maTK),
+  maHS NVARCHAR(20) NULL,
+  maLop NVARCHAR(20) NULL,
+  maMon NVARCHAR(20) NULL,
+  maHK NVARCHAR(20) NULL
+);
 
 -- Bảng kỹ thuật cho backend: người đang thao tác, dùng cho RB7, RB8 (ứng dụng ghi 1 dòng trước khi INSERT/UPDATE Diem)
-CREATE TABLE PhienSua (maTK INT NOT NULL, lyDo NVARCHAR(500) NOT NULL);
+CREATE TABLE PhienSua (
+  maTK INT NOT NULL,
+  lyDo NVARCHAR(500) NOT NULL
+);
 GO
 
 -- RB3, RB5: mỗi tài khoản gắn tối đa một đối tượng; vai trò khớp đối tượng
@@ -61,18 +136,30 @@ CREATE TRIGGER tg_tk_gv ON GiaoVien AFTER INSERT AS
 BEGIN
   SET NOCOUNT ON;
   IF EXISTS (SELECT 1 FROM inserted i JOIN TaiKhoan t ON t.maTK=i.maTK WHERE t.vaiTro <> N'Giáo viên')
-  BEGIN ROLLBACK TRANSACTION; THROW 50001, N'Vai trò tài khoản phải là Giáo viên', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50001, N'Vai trò tài khoản phải là Giáo viên', 1;
+  END;
   IF EXISTS (SELECT 1 FROM inserted i WHERE EXISTS(SELECT 1 FROM HocSinh WHERE maTK=i.maTK))
-  BEGIN ROLLBACK TRANSACTION; THROW 50002, N'Tài khoản đã gắn đối tượng khác', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50002, N'Tài khoản đã gắn đối tượng khác', 1;
+  END;
 END;
 GO
 CREATE TRIGGER tg_tk_hs ON HocSinh AFTER INSERT AS
 BEGIN
   SET NOCOUNT ON;
   IF EXISTS (SELECT 1 FROM inserted i JOIN TaiKhoan t ON t.maTK=i.maTK WHERE t.vaiTro <> N'Học sinh')
-  BEGIN ROLLBACK TRANSACTION; THROW 50003, N'Vai trò tài khoản phải là Học sinh', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50003, N'Vai trò tài khoản phải là Học sinh', 1;
+  END;
   IF EXISTS (SELECT 1 FROM inserted i WHERE EXISTS(SELECT 1 FROM GiaoVien WHERE maTK=i.maTK))
-  BEGIN ROLLBACK TRANSACTION; THROW 50004, N'Tài khoản đã gắn đối tượng khác', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50004, N'Tài khoản đã gắn đối tượng khác', 1;
+  END;
 END;
 GO
 -- RB5: không đổi vai trò tài khoản đã gắn với giáo viên / học sinh
@@ -82,7 +169,10 @@ BEGIN
   IF UPDATE(vaiTro) AND EXISTS (SELECT 1 FROM inserted i WHERE
       (EXISTS(SELECT 1 FROM GiaoVien WHERE maTK=i.maTK) AND i.vaiTro<>N'Giáo viên') OR
       (EXISTS(SELECT 1 FROM HocSinh WHERE maTK=i.maTK) AND i.vaiTro<>N'Học sinh'))
-  BEGIN ROLLBACK TRANSACTION; THROW 50007, N'Tài khoản đã gắn đối tượng, không được đổi vai trò sai', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50007, N'Tài khoản đã gắn đối tượng, không được đổi vai trò sai', 1;
+  END;
 END;
 GO
 
@@ -91,11 +181,22 @@ CREATE TRIGGER tg_hk_rb4 ON HocKy AFTER INSERT, UPDATE AS
 BEGIN
   SET NOCOUNT ON;
   IF EXISTS (SELECT 1 FROM inserted i WHERE (SELECT COUNT(*) FROM HocKy WHERE maNamHoc=i.maNamHoc) > 2)
-  BEGIN ROLLBACK TRANSACTION; THROW 50008, N'Mỗi năm học chỉ có 2 học kỳ', 1; END;
-  IF EXISTS (SELECT 1 FROM inserted i WHERE NOT EXISTS(SELECT 1 FROM NamHoc n WHERE n.maNamHoc=i.maNamHoc AND i.ngayBatDau>=n.ngayBatDau AND i.ngayKetThuc<=n.ngayKetThuc))
-  BEGIN ROLLBACK TRANSACTION; THROW 50009, N'Học kỳ phải nằm trong năm học', 1; END;
-  IF EXISTS (SELECT 1 FROM inserted i JOIN HocKy h ON h.maNamHoc=i.maNamHoc AND h.maHK<>i.maHK AND i.ngayBatDau<=h.ngayKetThuc AND h.ngayBatDau<=i.ngayKetThuc)
-  BEGIN ROLLBACK TRANSACTION; THROW 50010, N'Hai học kỳ không được chồng lấn', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50008, N'Mỗi năm học chỉ có 2 học kỳ', 1;
+  END;
+  IF EXISTS (SELECT 1 FROM inserted i WHERE NOT EXISTS(SELECT 1 FROM NamHoc n WHERE n.maNamHoc=i.maNamHoc AND i.ngayBatDau>=n.ngayBatDau
+      AND i.ngayKetThuc<=n.ngayKetThuc))
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50009, N'Học kỳ phải nằm trong năm học', 1;
+  END;
+  IF EXISTS (SELECT 1 FROM inserted i JOIN HocKy h ON h.maNamHoc=i.maNamHoc AND h.maHK<>i.maHK AND i.ngayBatDau<=h.ngayKetThuc
+      AND h.ngayBatDau<=i.ngayKetThuc)
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50010, N'Hai học kỳ không được chồng lấn', 1;
+  END;
 END;
 GO
 
@@ -108,10 +209,16 @@ BEGIN
         (d.trangThai=N'Nháp' AND i.trangThai=N'Đã gửi')
      OR (d.trangThai=N'Đã gửi' AND i.trangThai IN (N'Đã duyệt',N'Từ chối'))
      OR (d.trangThai IN (N'Từ chối',N'Đã duyệt') AND i.trangThai=N'Đã gửi')))
-  BEGIN ROLLBACK TRANSACTION; THROW 50011, N'Chuyển trạng thái bảng điểm không hợp lệ', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50011, N'Chuyển trạng thái bảng điểm không hợp lệ', 1;
+  END;
   IF EXISTS (SELECT 1 FROM inserted i JOIN deleted d ON d.maBD=i.maBD WHERE d.trangThai <> i.trangThai AND i.trangThai IN (N'Đã duyệt',N'Từ chối')
         AND (SELECT vaiTro FROM TaiKhoan WHERE maTK=i.maTKPheDuyet) <> N'Ban giám hiệu')
-  BEGIN ROLLBACK TRANSACTION; THROW 50012, N'Người phê duyệt phải là Ban giám hiệu', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50012, N'Người phê duyệt phải là Ban giám hiệu', 1;
+  END;
 END;
 GO
 
@@ -122,15 +229,27 @@ BEGIN
   IF EXISTS (SELECT 1 FROM inserted i WHERE NOT EXISTS(
       SELECT 1 FROM PhienSua s JOIN TaiKhoan t ON t.maTK=s.maTK AND t.trangThai=N'Hoạt động'
       JOIN GiaoVien g ON g.maTK=s.maTK JOIN PhanCong p ON p.maGV=g.maGV WHERE p.maBD=i.maBD))
-  BEGIN ROLLBACK TRANSACTION; THROW 50013, N'Chỉ giáo viên được phân công (tài khoản đang hoạt động) mới được nhập/sửa điểm', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50013, N'Chỉ giáo viên được phân công (tài khoản đang hoạt động) mới được nhập/sửa điểm', 1;
+  END;
   IF EXISTS (SELECT 1 FROM inserted i JOIN BangDiem b ON b.maBD=i.maBD WHERE b.trangThai IN (N'Đã gửi',N'Đã duyệt'))
-  BEGIN ROLLBACK TRANSACTION; THROW 50014, N'Bảng điểm đang Đã gửi hoặc Đã duyệt, không thể thêm điểm', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50014, N'Bảng điểm đang Đã gửi hoặc Đã duyệt, không thể thêm điểm', 1;
+  END;
   IF EXISTS (SELECT 1 FROM inserted i WHERE NOT EXISTS(
       SELECT 1 FROM PhanCong p JOIN HocSinh h ON h.maLop=p.maLop WHERE p.maBD=i.maBD AND h.maHS=i.maHS AND h.trangThai=N'Đang học'))
-  BEGIN ROLLBACK TRANSACTION; THROW 50015, N'Học sinh không đang học hoặc không thuộc lớp được phân công', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50015, N'Học sinh không đang học hoặc không thuộc lớp được phân công', 1;
+  END;
   IF EXISTS (SELECT 1 FROM inserted i WHERE i.loaiDiem=N'Miệng'
       AND (SELECT COUNT(*) FROM Diem d WHERE d.maBD=i.maBD AND d.maHS=i.maHS AND d.loaiDiem=N'Miệng') > 4)
-  BEGIN ROLLBACK TRANSACTION; THROW 50016, N'Điểm miệng tối đa 4 cột', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50016, N'Điểm miệng tối đa 4 cột', 1;
+  END;
 END;
 GO
 
@@ -138,16 +257,22 @@ GO
 CREATE TRIGGER tg_diem_upd ON Diem AFTER UPDATE AS
 BEGIN
   SET NOCOUNT ON;
-  SET XACT_ABORT ON;   -- lỗi CHECK bên trong trigger (vd. lý do rỗng) phải hủy cả lệnh sửa điểm
+  SET XACT_ABORT ON;  -- lỗi CHECK bên trong trigger (vd. lý do rỗng) phải hủy cả lệnh sửa điểm
   IF NOT UPDATE(giaTri) RETURN;
   IF EXISTS (SELECT 1 FROM inserted i WHERE NOT EXISTS(
       SELECT 1 FROM PhienSua s JOIN TaiKhoan t ON t.maTK=s.maTK AND t.trangThai=N'Hoạt động'
       JOIN GiaoVien g ON g.maTK=s.maTK JOIN PhanCong p ON p.maGV=g.maGV WHERE p.maBD=i.maBD))
-  BEGIN ROLLBACK TRANSACTION; THROW 50017, N'Chỉ giáo viên được phân công (tài khoản đang hoạt động) mới được nhập/sửa điểm', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50017, N'Chỉ giáo viên được phân công (tài khoản đang hoạt động) mới được nhập/sửa điểm', 1;
+  END;
   IF EXISTS (SELECT 1 FROM inserted i JOIN BangDiem b ON b.maBD=i.maBD WHERE b.trangThai=N'Đã gửi')
-  BEGIN ROLLBACK TRANSACTION; THROW 50018, N'Bảng điểm đang chờ duyệt, không thể sửa', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50018, N'Bảng điểm đang chờ duyệt, không thể sửa', 1;
+  END;
 
-  -- RB8: sửa điểm của bảng điểm Đã duyệt → ghi lịch sử, đưa bảng điểm về Đã gửi
+-- RB8: sửa điểm của bảng điểm Đã duyệt → ghi lịch sử, đưa bảng điểm về Đã gửi
   INSERT INTO LichSuSuaDiem(diemCu, diemMoi, lyDo, maDiem, maTKSua)
   SELECT d.giaTri, i.giaTri, s.lyDo, i.maDiem, s.maTK
   FROM inserted i JOIN deleted d ON d.maDiem=i.maDiem
@@ -156,7 +281,8 @@ BEGIN
   WHERE d.giaTri <> i.giaTri AND b.trangThai=N'Đã duyệt';
 
   UPDATE BangDiem SET trangThai=N'Đã gửi', ngayGui=CAST(GETDATE() AS DATE), ngayPheDuyet=NULL, maTKPheDuyet=NULL
-  WHERE trangThai=N'Đã duyệt' AND maBD IN (SELECT i.maBD FROM inserted i JOIN deleted d ON d.maDiem=i.maDiem WHERE d.giaTri <> i.giaTri);
+  WHERE trangThai=N'Đã duyệt' AND maBD IN (SELECT i.maBD FROM inserted i JOIN deleted d ON d.maDiem=i.maDiem
+      WHERE d.giaTri <> i.giaTri);
 END;
 GO
 
@@ -184,7 +310,7 @@ GO
 CREATE TRIGGER tg_siso ON HocSinh AFTER INSERT, UPDATE, DELETE AS
 BEGIN
   SET NOCOUNT ON;
-  SET XACT_ABORT ON;   -- lớp quá 45 học sinh: lỗi CHECK phải hủy cả lệnh thêm học sinh
+  SET XACT_ABORT ON;  -- lớp quá 45 học sinh: lỗi CHECK phải hủy cả lệnh thêm học sinh
   UPDATE LopHoc SET siSo = (SELECT COUNT(*) FROM HocSinh h WHERE h.maLop=LopHoc.maLop AND h.trangThai=N'Đang học')
   WHERE maLop IN (SELECT maLop FROM inserted UNION SELECT maLop FROM deleted);
 END;
@@ -193,8 +319,12 @@ GO
 CREATE TRIGGER tg_siso_chk ON LopHoc AFTER UPDATE AS
 BEGIN
   SET NOCOUNT ON;
-  IF UPDATE(siSo) AND EXISTS (SELECT 1 FROM inserted i WHERE i.siSo <> (SELECT COUNT(*) FROM HocSinh WHERE maLop=i.maLop AND trangThai=N'Đang học'))
-  BEGIN ROLLBACK TRANSACTION; THROW 50022, N'Sĩ số phải bằng số học sinh đang học', 1; END;
+  IF UPDATE(siSo) AND EXISTS (SELECT 1 FROM inserted i WHERE i.siSo <> (SELECT COUNT(*) FROM HocSinh WHERE maLop=i.maLop
+      AND trangThai=N'Đang học'))
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50022, N'Sĩ số phải bằng số học sinh đang học', 1;
+  END;
 END;
 GO
 
@@ -220,18 +350,41 @@ BEGIN
   SET NOCOUNT ON;
   IF EXISTS (SELECT 1 FROM inserted i JOIN HocSinh h ON h.maHS=i.maHS
       JOIN PhanCong p ON p.maHK=i.maHK AND p.maLop=h.maLop JOIN BangDiem b ON b.maBD=p.maBD WHERE b.trangThai <> N'Đã duyệt')
-  BEGIN ROLLBACK TRANSACTION; THROW 50024, N'Còn bảng điểm của lớp chưa được duyệt', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50024, N'Còn bảng điểm của lớp chưa được duyệt', 1;
+  END;
   IF EXISTS (SELECT 1 FROM inserted i WHERE NOT EXISTS(
       SELECT 1 FROM v_KetQuaHK v WHERE v.maHS=i.maHS AND v.maHK=i.maHK AND v.diemTrungBinh=i.diemTrungBinh AND v.xepLoai=i.xepLoai))
-  BEGIN ROLLBACK TRANSACTION; THROW 50025, N'ĐTB hoặc xếp loại không đúng quy định (không được nhập tay)', 1; END;
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50025, N'ĐTB hoặc xếp loại không đúng quy định (không được nhập tay)', 1;
+  END;
 END;
 GO
 
 -- Dữ liệu khởi tạo
-INSERT INTO TaiKhoan(tenDangNhap,matKhau,vaiTro) VALUES (N'admin',N'admin123',N'Quản trị'),(N'bgh',N'bgh123',N'Ban giám hiệu');
+INSERT INTO TaiKhoan(tenDangNhap,matKhau,vaiTro) VALUES
+  (N'admin',N'admin123',N'Quản trị'),
+  (N'bgh',N'bgh123',N'Ban giám hiệu');
 INSERT INTO NamHoc VALUES (N'NH2627',N'2026 - 2027','2026-09-05','2027-05-25');
-INSERT INTO HocKy VALUES (N'HK1',N'Học kỳ 1','2026-09-05','2026-12-25',N'NH2627'),(N'HK2',N'Học kỳ 2','2027-01-05','2027-05-25',N'NH2627');
-INSERT INTO MonHoc VALUES (N'toan',N'Toán',4,1),(N'van',N'Ngữ văn',4,1),(N'anh',N'Tiếng Anh',3,1),(N'ly',N'Vật lí',2,1),(N'hoa',N'Hóa học',2,1),
- (N'sinh',N'Sinh học',2,1),(N'su',N'Lịch sử',2,1),(N'dia',N'Địa lí',2,1),(N'gdcd',N'GDCD',1,1),(N'tin',N'Tin học',2,1);
-INSERT INTO LopHoc(maLop,tenLop,khoi) VALUES (N'10-1',N'10-1',10),(N'10-2',N'10-2',10),(N'11-1',N'11-1',11),(N'12-1',N'12-1',12);
+INSERT INTO HocKy VALUES
+  (N'HK1',N'Học kỳ 1','2026-09-05','2026-12-25',N'NH2627'),
+  (N'HK2',N'Học kỳ 2','2027-01-05','2027-05-25',N'NH2627');
+INSERT INTO MonHoc VALUES
+  (N'toan',N'Toán',4,1),
+  (N'van',N'Ngữ văn',4,1),
+  (N'anh',N'Tiếng Anh',3,1),
+  (N'ly',N'Vật lí',2,1),
+  (N'hoa',N'Hóa học',2,1),
+  (N'sinh',N'Sinh học',2,1),
+  (N'su',N'Lịch sử',2,1),
+  (N'dia',N'Địa lí',2,1),
+  (N'gdcd',N'GDCD',1,1),
+  (N'tin',N'Tin học',2,1);
+INSERT INTO LopHoc(maLop,tenLop,khoi) VALUES
+  (N'10-1',N'10-1',10),
+  (N'10-2',N'10-2',10),
+  (N'11-1',N'11-1',11),
+  (N'12-1',N'12-1',12);
 GO
