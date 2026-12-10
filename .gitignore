@@ -1,0 +1,11 @@
+# ---- Python: file tự sinh khi chạy ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# ---- Môi trường ảo ----
+venv/
+.venv/
+env/
+.env
