@@ -90,17 +90,18 @@ def new_identity(cur, sql, *a) -> int:
     return cur.fetchone()[0]
 
 
-def hk_id(n) -> str:
-    return f"HK{int(n)}"
+def cur_hk(cur, n) -> str:
+    """Mã học kỳ n của năm học hiện hành (năm có ngày bắt đầu muộn nhất)."""
+    r = one(cur, "SELECT maHK FROM HocKy WHERE maNamHoc=(SELECT TOP 1 maNamHoc FROM NamHoc ORDER BY ngayBatDau DESC) "
+                 "AND RIGHT(maHK,1)=?", str(int(n)))
+    if not r:
+        raise ApiError(400, "Chưa có học kỳ cho năm học hiện hành")
+    return r[0]
 
 
 def iso(d):
     return d.isoformat() if d else ""
 
-
-def log(cur, sess, note, maHS=None, maLop=None, maMon=None, maHK=None):
-    cur.execute("INSERT INTO NhatKy(maTK,ghiChu,maHS,maLop,maMon,maHK) VALUES (?,?,?,?,?,?)",
-                sess["maTK"], note, maHS, maLop, maMon, maHK)
 
 
 def auth(x_token: str = Header(default="")) -> dict:
@@ -159,7 +160,7 @@ def build_data(cur, sess) -> dict:
 
     nh = one(cur, "SELECT TOP 1 tenNamHoc FROM NamHoc ORDER BY ngayBatDau DESC")
     hk = {1: {"start": "", "end": ""}, 2: {"start": "", "end": ""}}
-    for maHK, bd, kt in rows(cur, "SELECT maHK, ngayBatDau, ngayKetThuc FROM HocKy"):
+    for maHK, bd, kt in rows(cur, "SELECT maHK, ngayBatDau, ngayKetThuc FROM HocKy WHERE maNamHoc=(SELECT TOP 1 maNamHoc FROM NamHoc ORDER BY ngayBatDau DESC)"):
         hk[int(maHK[-1])] = {"start": iso(bd), "end": iso(kt)}
     settings = {"year": nh[0] if nh else "", "hk": hk, "rules": RULES}
 
@@ -167,14 +168,14 @@ def build_data(cur, sess) -> dict:
                 for r in rows(cur, "SELECT maMon, tenMon, soTiet, heSoMon FROM MonHoc ORDER BY maMon")]
     teachers = [{"id": r[0], "name": r[1]} for r in rows(cur, "SELECT maGV, hoTen FROM GiaoVien ORDER BY maGV")]
     classes = []
-    for maLop, khoi, gv in rows(cur, "SELECT maLop, khoi, maGV FROM LopHoc ORDER BY khoi, maLop"):
+    for maLop, khoi, gv in rows(cur, "SELECT maLop, khoi, maGVCN FROM LopHoc ORDER BY khoi, maLop"):
         try:
             num = int(maLop.split("-")[1])
         except (IndexError, ValueError):
             num = 1
         classes.append({"id": maLop, "grade": khoi, "num": num, "gvcn": gv or ""})
     assign = [{"classId": r[0], "sub": r[1], "hk": int(r[2][-1]), "teacher": r[3]}
-              for r in rows(cur, "SELECT maLop, maMon, maHK, maGV FROM PhanCong")]
+              for r in rows(cur, "SELECT maLop, maMon, maHK, maGV FROM PhanCong WHERE maHK IN (SELECT h.maHK FROM HocKy h WHERE h.maNamHoc=(SELECT TOP 1 maNamHoc FROM NamHoc ORDER BY ngayBatDau DESC))")]
 
     students = []
     for r in rows(cur, "SELECT maHS, stt, maLop, gioiTinh, hoTen, ngaySinh, trangThai "
@@ -199,7 +200,7 @@ def build_data(cur, sess) -> dict:
     sheets = {}
     for maBD, lop, mon, maHK, tt, lydo in rows(cur, """
             SELECT b.maBD, p.maLop, p.maMon, p.maHK, b.trangThai, b.lyDoTuChoi
-            FROM PhanCong p JOIN BangDiem b ON b.maBD=p.maBD"""):
+            FROM PhanCong p JOIN BangDiem b ON b.maBD=p.maBD WHERE p.maHK IN (SELECT h.maHK FROM HocKy h WHERE h.maNamHoc=(SELECT TOP 1 maNamHoc FROM NamHoc ORDER BY ngayBatDau DESC))"""):
         sheets[maBD] = {"lop": lop, "mon": mon, "hk": int(maHK[-1]), "st": ST_DB2JS[tt], "rj": lydo or ""}
     active = {}
     for s in students:
@@ -254,25 +255,12 @@ def build_data(cur, sess) -> dict:
             JOIN HocSinh h ON h.maHS=d.maHS
             JOIN PhanCong p ON p.maBD=d.maBD
             JOIN TaiKhoan t ON t.maTK=ls.maTKSua
-            LEFT JOIN GiaoVien g ON g.maTK=t.maTK"""):
+            LEFT JOIN GiaoVien g ON g.maTK=t.maTK WHERE p.maHK IN (SELECT h.maHK FROM HocKy h WHERE h.maNamHoc=(SELECT TOP 1 maNamHoc FROM NamHoc ORDER BY ngayBatDau DESC))"""):
             by, byName = who(gid, gname, uname)
             logs.append({
                 "_t": t, "time": t.strftime("%d/%m/%Y %H:%M:%S"), "by": by, "byName": byName,
                 "sid": sid, "sname": sname, "cid": lop, "sub": mon, "hk": int(maHK[-1]),
                 "old": f"{loai}: {float(cu):g}", "neu": f"{loai}: {float(moi):g}", "reason": lydo,
-            })
-        for t, gid, gname, uname, sid, sname, lop, mon, maHK, note in rows(cur, """
-            SELECT n.thoiGian, g.maGV, g.hoTen, t.tenDangNhap, n.maHS, h.hoTen,
-                   n.maLop, n.maMon, n.maHK, n.ghiChu
-            FROM NhatKy n
-            LEFT JOIN TaiKhoan t ON t.maTK=n.maTK
-            LEFT JOIN GiaoVien g ON g.maTK=t.maTK
-            LEFT JOIN HocSinh h ON h.maHS=n.maHS"""):
-            by, byName = who(gid, gname, uname or "")
-            logs.append({
-                "_t": t, "time": t.strftime("%d/%m/%Y %H:%M:%S"), "by": by, "byName": byName,
-                "sid": sid or "", "sname": sname or "", "cid": lop or "", "sub": mon or "",
-                "hk": int(maHK[-1]) if maHK else 0, "note": note,
             })
         logs.sort(key=lambda x: x["_t"], reverse=True)
         if role == "gv":
@@ -291,9 +279,10 @@ def build_data(cur, sess) -> dict:
 
         students = [s if s["id"] == me_ref else masked(s) for s in students if s["classId"] == cid]
         for key, r in scores.items():
+            r["draft"] = {"tx": [None, None, None], "gk": None, "ck": None}  # học sinh không nhận điểm nháp
+            r["reason"], r["rejectReason"] = "", ""
             if key.split("|")[0] != me_ref:
-                r["draft"] = {"tx": [None, None, None], "gk": None, "ck": None}
-                r["pub"], r["reason"], r["rejectReason"] = None, "", ""
+                r["pub"] = None
         scores = {k: v for k, v in scores.items() if k.split("|")[0] in {s["id"] for s in students}}
     if role != "admin":
         users = [me]
@@ -352,10 +341,27 @@ def do_action(name: str, body: dict, sess: dict = Depends(auth), x_token: str = 
         conn.close()
 
 
+def sync_kq(cur, cid, hk: int):
+    """RB11: KetQuaHocTap chỉ có khi mọi bảng điểm của lớp trong học kỳ đã duyệt.
+    ĐTB và xếp loại lấy từ view v_KetQuaHK, không nhập tay. Khi chưa đủ thì xóa kết quả cũ."""
+    maHK = cur_hk(cur, hk)
+    cur.execute("DELETE FROM KetQuaHocTap WHERE maHK=? AND maHS IN (SELECT maHS FROM HocSinh WHERE maLop=?)", maHK, cid)
+    n_assign = one(cur, "SELECT COUNT(*) FROM PhanCong WHERE maLop=? AND maHK=?", cid, maHK)[0]
+    pending = one(cur, """SELECT COUNT(*) FROM PhanCong p LEFT JOIN BangDiem b ON b.maBD=p.maBD
+                          WHERE p.maLop=? AND p.maHK=? AND (b.maBD IS NULL OR b.trangThai<>N'Đã duyệt')""",
+                  cid, maHK)[0]
+    if n_assign == 0 or pending:
+        return
+    cur.execute("""INSERT INTO KetQuaHocTap(diemTrungBinh, xepLoai, maHS, maHK)
+                   SELECT v.diemTrungBinh, v.xepLoai, v.maHS, v.maHK
+                   FROM v_KetQuaHK v JOIN HocSinh h ON h.maHS=v.maHS
+                   WHERE v.maHK=? AND h.maLop=? AND h.trangThai=N'Đang học'""", maHK, cid)
+
+
 # ---- Giáo viên: nhập / gửi điểm ------------------------------------------------
 @action("save_scores", "gv")
 def a_save_scores(cur, s, b):
-    cid, sub, hk = b["cid"], b["sub"], hk_id(b["hk"])
+    cid, sub, hk = b["cid"], b["sub"], cur_hk(cur, b["hk"])
     r = one(cur, "SELECT maPC, maBD FROM PhanCong WHERE maGV=? AND maLop=? AND maMon=? AND maHK=?",
             s["ref"], cid, sub, hk)
     if not r:
@@ -364,13 +370,14 @@ def a_save_scores(cur, s, b):
     if maBD is None:
         maBD = new_identity(cur, "INSERT INTO BangDiem DEFAULT VALUES")
         cur.execute("UPDATE PhanCong SET maBD=? WHERE maPC=?", maBD, maPC)
-    if one(cur, "SELECT trangThai FROM BangDiem WHERE maBD=?", maBD)[0] == "Đã gửi":
-        raise ApiError(400, "Bảng điểm đang ở trạng thái Đã gửi, chờ Ban giám hiệu duyệt – không thể sửa")
+    status_now = one(cur, "SELECT trangThai FROM BangDiem WHERE maBD=?", maBD)[0]
+    if status_now == "Đã gửi":
+        raise ApiError(400, "Bảng điểm đang Chờ phê duyệt, chờ Ban giám hiệu duyệt – không thể sửa")
 
-    # trigger RB7/RB8 đọc người thao tác và lý do từ PhienSua
-    reason = (b.get("reason") or "").strip() or "Nhập điểm"
-    cur.execute("DELETE FROM PhienSua")
-    cur.execute("INSERT INTO PhienSua(maTK, lyDo) VALUES (?,?)", s["maTK"], reason)
+    # trigger RB7/RB8 đọc người thao tác và lý do từ ngữ cảnh phiên (SESSION_CONTEXT)
+    reason = (b.get("reason") or "").strip()
+    cur.execute("EXEC sp_set_session_context @key=N'maTK', @value=?", s["maTK"])
+    cur.execute("EXEC sp_set_session_context @key=N'lyDo', @value=?", reason or "Nhập điểm")
 
     active = {x[0] for x in rows(cur, "SELECT maHS FROM HocSinh WHERE maLop=? AND trangThai=N'Đang học'", cid)}
     exist = {}
@@ -408,6 +415,13 @@ def a_save_scores(cur, s, b):
             elif abs(old[1] - v) > 1e-9:
                 upd.append((old[0], v))
 
+    if (ins or upd or dele) and status_now == "Đã duyệt":
+        if len(reason) < 5:
+            raise ApiError(400, "Sửa điểm đã duyệt cần lý do giải trình (tối thiểu 5 ký tự)")
+        if dele:
+            raise ApiError(400, "Không xóa điểm đã duyệt; hãy nhập lại giá trị mới")
+        if ins:
+            raise ApiError(400, "Bảng điểm đã duyệt không thể thêm điểm mới; hãy báo Ban giám hiệu")
     for d in dele:
         cur.execute("DELETE FROM Diem WHERE maDiem=?", d)
     for t in ins:
@@ -419,12 +433,13 @@ def a_save_scores(cur, s, b):
     if b.get("submit"):
         cur.execute("""UPDATE BangDiem SET trangThai=N'Đã gửi', ngayGui=CAST(GETDATE() AS DATE), ngayPheDuyet=NULL,
                        maTKPheDuyet=NULL, lyDoTuChoi=NULL WHERE maBD=? AND trangThai IN (N'Nháp', N'Từ chối')""", maBD)
-    cur.execute("DELETE FROM PhienSua")
+
+    sync_kq(cur, cid, int(b["hk"]))
 
 
 # ---- Ban giám hiệu: duyệt / từ chối ---------------------------------------------
 def sheet_of(cur, b):
-    r = one(cur, "SELECT maBD FROM PhanCong WHERE maLop=? AND maMon=? AND maHK=?", b["cid"], b["sub"], hk_id(b["hk"]))
+    r = one(cur, "SELECT maBD FROM PhanCong WHERE maLop=? AND maMon=? AND maHK=?", b["cid"], b["sub"], cur_hk(cur, b["hk"]))
     if not r or r[0] is None:
         raise ApiError(404, "Không tìm thấy bảng điểm")
     return r[0]
@@ -438,7 +453,7 @@ def a_approve(cur, s, b):
                    WHERE maBD=? AND trangThai=N'Đã gửi'""", s["maTK"], maBD)
     if cur.rowcount == 0:
         raise ApiError(400, "Bảng điểm không ở trạng thái chờ duyệt")
-    log(cur, s, f"BGH duyệt bảng điểm lớp {b['cid']}", maLop=b["cid"], maMon=b["sub"], maHK=hk_id(b["hk"]))
+    sync_kq(cur, b["cid"], int(b["hk"]))
 
 
 @action("reject", "bgh")
@@ -452,7 +467,7 @@ def a_reject(cur, s, b):
                    WHERE maBD=? AND trangThai=N'Đã gửi'""", s["maTK"], reason, maBD)
     if cur.rowcount == 0:
         raise ApiError(400, "Bảng điểm không ở trạng thái chờ duyệt")
-    log(cur, s, f"BGH từ chối lớp {b['cid']}: {reason}", maLop=b["cid"], maMon=b["sub"], maHK=hk_id(b["hk"]))
+    sync_kq(cur, b["cid"], int(b["hk"]))
 
 
 # ---- Quản trị: tài khoản & giáo viên --------------------------------------------
@@ -469,6 +484,30 @@ def a_set_role(cur, s, b):
 @action("reset_pw", "admin")
 def a_reset_pw(cur, s, b):
     cur.execute("UPDATE TaiKhoan SET matKhau=? WHERE tenDangNhap=?", hash_pw(DEFAULT_PW), b["username"])
+
+
+@action("change_pw", "admin", "bgh", "gv", "hs")
+def a_change_pw(cur, s, b):
+    old, new = str(b.get("old") or ""), str(b.get("new") or "")
+    if len(new) < 6:
+        raise ApiError(400, "Mật khẩu mới tối thiểu 6 ký tự")
+    r = one(cur, "SELECT matKhau FROM TaiKhoan WHERE maTK=?", s["maTK"])
+    if not r or not check_pw(old, r[0]):
+        raise ApiError(400, "Mật khẩu hiện tại không đúng")
+    cur.execute("UPDATE TaiKhoan SET matKhau=? WHERE maTK=?", hash_pw(new), s["maTK"])
+
+
+@action("add_account", "admin")
+def a_add_account(cur, s, b):
+    u, role = str(b.get("username") or "").strip(), b.get("role")
+    if not re.fullmatch(r"[A-Za-z0-9_.]{3,50}", u):
+        raise ApiError(400, "Tên đăng nhập 3–50 ký tự, chỉ gồm chữ không dấu, số, dấu gạch dưới hoặc dấu chấm")
+    if role not in ("bgh", "admin"):
+        raise ApiError(400, "Chỉ tạo tài khoản Ban giám hiệu hoặc Quản trị viên tại đây")
+    if one(cur, "SELECT 1 FROM TaiKhoan WHERE tenDangNhap=?", u):
+        raise ApiError(400, "Tên đăng nhập đã tồn tại, hãy nhập tên khác")
+    cur.execute("INSERT INTO TaiKhoan(tenDangNhap, matKhau, vaiTro) VALUES (?,?,?)",
+                u, hash_pw(DEFAULT_PW), ROLE_JS2DB[role])
 
 
 @action("toggle_lock", "admin")
@@ -513,11 +552,13 @@ def a_del_teacher(cur, s, b):
     gid = b["id"]
     if one(cur, "SELECT 1 FROM PhanCong WHERE maGV=?", gid):
         raise ApiError(400, "Giáo viên đang có phân công, hãy đổi phân công trước")
-    if one(cur, "SELECT 1 FROM LopHoc WHERE maGV=?", gid):
+    if one(cur, "SELECT 1 FROM LopHoc WHERE maGVCN=?", gid):
         raise ApiError(400, "Giáo viên đang là GVCN, hãy đổi GVCN trước")
     r = one(cur, "SELECT maTK FROM GiaoVien WHERE maGV=?", gid)
     if not r:
         raise ApiError(404, "Không tìm thấy giáo viên")
+    if one(cur, "SELECT 1 FROM LichSuSuaDiem WHERE maTKSua=?", r[0]):
+        raise ApiError(400, "Giáo viên đã có lịch sử sửa điểm, không thể xóa; hãy khóa tài khoản thay thế")
     cur.execute("DELETE FROM GiaoVien WHERE maGV=?", gid)
     cur.execute("DELETE FROM TaiKhoan WHERE maTK=?", r[0])
 
@@ -547,7 +588,10 @@ def a_student_save(cur, s, b):
                 raise ApiError(400, f"Lớp đã đủ sĩ số tối đa {MAX_SI_SO} học sinh")
             stt = (one(cur, "SELECT ISNULL(MAX(stt),0) FROM HocSinh WHERE maLop=?", cid)[0] or 0) + 1
             cur.execute("UPDATE HocSinh SET maLop=?, stt=? WHERE maHS=?", cid, stt, sid)
-            log(cur, s, f"Chuyển lớp {old[0]} → {cid}", maHS=sid)
+            cur.execute("DELETE FROM KetQuaHocTap WHERE maHS=?", sid)
+            for hk in (1, 2):
+                sync_kq(cur, old[0], hk)
+                sync_kq(cur, cid, hk)
         cur.execute("UPDATE HocSinh SET hoTen=?, ngaySinh=?, gioiTinh=? WHERE maHS=?", name, dob, gender, sid)
         return
     if active_count(cid) >= MAX_SI_SO:
@@ -573,7 +617,9 @@ def a_toggle_student(cur, s, b):
         raise ApiError(404, "Không tìm thấy học sinh")
     now = "Đang học" if r[0] == "Nghỉ học" else "Nghỉ học"
     cur.execute("UPDATE HocSinh SET trangThai=? WHERE maHS=?", now, b["id"])
-    log(cur, s, f"Đặt trạng thái học sinh: {now}", maHS=b["id"])
+    cls = one(cur, "SELECT maLop FROM HocSinh WHERE maHS=?", b["id"])[0]
+    for hk in (1, 2):
+        sync_kq(cur, cls, hk)
 
 
 @action("del_student", "admin")
@@ -584,15 +630,56 @@ def a_del_student(cur, s, b):
     r = one(cur, "SELECT maTK FROM HocSinh WHERE maHS=?", sid)
     if not r:
         raise ApiError(404, "Không tìm thấy học sinh")
-    cur.execute("DELETE FROM NhatKy WHERE maHS=?", sid)
     cur.execute("DELETE FROM HocSinh WHERE maHS=?", sid)
     cur.execute("DELETE FROM TaiKhoan WHERE maTK=?", r[0])
 
 
 # ---- Quản trị: lớp, môn, phân công, học kỳ -------------------------------------
+@action("add_year", "admin")
+def a_add_year(cur, s, b):
+    name = str(b.get("name") or "").strip()
+    try:
+        ys, ye = dt.date.fromisoformat(b["start"]), dt.date.fromisoformat(b["end"])
+        h1s, h1e = dt.date.fromisoformat(b["hk1s"]), dt.date.fromisoformat(b["hk1e"])
+        h2s, h2e = dt.date.fromisoformat(b["hk2s"]), dt.date.fromisoformat(b["hk2e"])
+    except (KeyError, TypeError, ValueError):
+        raise ApiError(400, "Nhập đủ ngày bắt đầu, kết thúc của năm học và của hai học kỳ")
+    if not name or ye <= ys:
+        raise ApiError(400, "Tên và khoảng thời gian năm học không hợp lệ")
+    for a, e in ((h1s, h1e), (h2s, h2e)):
+        if e <= a or a < ys or e > ye:
+            raise ApiError(400, "Học kỳ phải kết thúc sau khi bắt đầu và nằm trong năm học")
+    if h1s <= h2e and h2s <= h1e:
+        raise ApiError(400, "Hai học kỳ không được chồng lấn")
+    latest = one(cur, "SELECT MAX(ngayBatDau) FROM NamHoc")[0]
+    if latest and ys <= latest:
+        raise ApiError(400, "Năm học mới phải bắt đầu sau năm học hiện hành")
+    ma = f"NH{ys.year % 100:02d}{(ys.year + 1) % 100:02d}"
+    if one(cur, "SELECT 1 FROM NamHoc WHERE maNamHoc=?", ma):
+        raise ApiError(400, "Năm học này đã tồn tại")
+    cur.execute("INSERT INTO NamHoc(maNamHoc, tenNamHoc, ngayBatDau, ngayKetThuc) VALUES (?,?,?,?)", ma, name, ys, ye)
+    cur.execute("INSERT INTO HocKy(maHK, tenHK, ngayBatDau, ngayKetThuc, maNamHoc) VALUES (?,?,?,?,?)",
+                ma + "-HK1", "Học kỳ 1", h1s, h1e, ma)
+    cur.execute("INSERT INTO HocKy(maHK, tenHK, ngayBatDau, ngayKetThuc, maNamHoc) VALUES (?,?,?,?,?)",
+                ma + "-HK2", "Học kỳ 2", h2s, h2e, ma)
+
+
+@action("del_year", "admin")
+def a_del_year(cur, s, b):
+    if one(cur, "SELECT COUNT(*) FROM NamHoc")[0] <= 1:
+        raise ApiError(400, "Phải còn ít nhất một năm học")
+    ma = one(cur, "SELECT TOP 1 maNamHoc FROM NamHoc ORDER BY ngayBatDau DESC")[0]
+    if one(cur, "SELECT 1 FROM PhanCong p JOIN HocKy h ON h.maHK=p.maHK WHERE h.maNamHoc=?", ma) or \
+       one(cur, "SELECT 1 FROM KetQuaHocTap k JOIN HocKy h ON h.maHK=k.maHK WHERE h.maNamHoc=?", ma):
+        raise ApiError(400, "Năm học đã có phân công hoặc điểm, không thể xóa")
+    cur.execute("EXEC sp_set_session_context @key=N'xoaNamHoc', @value=1")
+    cur.execute("DELETE FROM HocKy WHERE maNamHoc=?", ma)
+    cur.execute("DELETE FROM NamHoc WHERE maNamHoc=?", ma)
+
+
 @action("set_gvcn", "admin")
 def a_set_gvcn(cur, s, b):
-    cur.execute("UPDATE LopHoc SET maGV=? WHERE maLop=?", b.get("gv") or None, b["cid"])
+    cur.execute("UPDATE LopHoc SET maGVCN=? WHERE maLop=?", b.get("gv") or None, b["cid"])
 
 
 @action("add_class", "admin")
@@ -604,10 +691,6 @@ def a_add_class(cur, s, b):
     if one(cur, "SELECT 1 FROM LopHoc WHERE maLop=?", cid):
         raise ApiError(400, "Lớp đã tồn tại")
     cur.execute("INSERT INTO LopHoc(maLop, tenLop, khoi) VALUES (?,?,?)", cid, cid, g)
-    # sao chép phân công giảng dạy hiện có (mỗi môn – học kỳ lấy một giáo viên) sang lớp mới
-    cur.execute("""INSERT INTO PhanCong(maGV, maMon, maLop, maHK)
-                   SELECT x.maGV, x.maMon, ?, x.maHK
-                   FROM (SELECT maMon, maHK, MIN(maGV) AS maGV FROM PhanCong GROUP BY maMon, maHK) x""", cid)
 
 
 @action("del_class", "admin")
@@ -647,21 +730,22 @@ def a_del_subject(cur, s, b):
 
 @action("add_assign", "admin")
 def a_add_assign(cur, s, b):
-    hk = hk_id(b["hk"])
+    hk = cur_hk(cur, b["hk"])
     if one(cur, "SELECT 1 FROM PhanCong WHERE maLop=? AND maMon=? AND maHK=?", b["cid"], b["sub"], hk):
         raise ApiError(400, "Lớp–môn này đã được phân công trong học kỳ đã chọn")
     cur.execute("INSERT INTO PhanCong(maGV, maMon, maLop, maHK) VALUES (?,?,?,?)", b["teacher"], b["sub"], b["cid"], hk)
+    sync_kq(cur, b["cid"], int(b["hk"]))
 
 
 @action("chg_assign", "admin")
 def a_chg_assign(cur, s, b):
     cur.execute("UPDATE PhanCong SET maGV=? WHERE maLop=? AND maMon=? AND maHK=?",
-                b["teacher"], b["cid"], b["sub"], hk_id(b["hk"]))
+                b["teacher"], b["cid"], b["sub"], cur_hk(cur, b["hk"]))
 
 
 @action("del_assign", "admin")
 def a_del_assign(cur, s, b):
-    hk = hk_id(b["hk"])
+    hk = cur_hk(cur, b["hk"])
     r = one(cur, "SELECT maPC, maBD FROM PhanCong WHERE maLop=? AND maMon=? AND maHK=?", b["cid"], b["sub"], hk)
     if not r:
         return
@@ -670,6 +754,7 @@ def a_del_assign(cur, s, b):
     cur.execute("DELETE FROM PhanCong WHERE maPC=?", r[0])
     if r[1] is not None:
         cur.execute("DELETE FROM BangDiem WHERE maBD=?", r[1])
+    sync_kq(cur, b["cid"], int(b["hk"]))
 
 
 @action("save_year", "admin")
@@ -686,11 +771,10 @@ def a_save_window(cur, s, b):
     hk, st, en = int(b["hk"]), b.get("start"), b.get("end")
     if not st or not en or st >= en:
         raise ApiError(400, "Ngày kết thúc phải sau ngày bắt đầu")
-    o = one(cur, "SELECT ngayBatDau, ngayKetThuc FROM HocKy WHERE maHK=?", hk_id(3 - hk))
+    o = one(cur, "SELECT ngayBatDau, ngayKetThuc FROM HocKy WHERE maHK=?", cur_hk(cur, 3 - hk))
     if o and st <= iso(o[1]) and iso(o[0]) <= en:
         raise ApiError(400, "Thời gian học kỳ không được chồng lấn với học kỳ còn lại")
-    cur.execute("UPDATE HocKy SET ngayBatDau=?, ngayKetThuc=? WHERE maHK=?", st, en, hk_id(hk))
-    log(cur, s, f"Đặt thời gian HK{hk}: {st} → {en}", maHK=hk_id(hk))
+    cur.execute("UPDATE HocKy SET ngayBatDau=?, ngayKetThuc=? WHERE maHK=?", st, en, cur_hk(cur, hk))
 
 
 # ----------------------------------------------------------------- giao diện tĩnh

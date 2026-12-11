@@ -15,7 +15,7 @@ const isNum = v => v !== null && v !== undefined && v !== '' && !isNaN(v);
 const clone = o => JSON.parse(JSON.stringify(o));
 const GRADE_LETTER = { 10: 'C', 11: 'B', 12: 'A' };
 const ROLE_NAME = { hs: 'Học sinh', gv: 'Giáo viên', bgh: 'Ban giám hiệu', admin: 'Quản trị viên' };
-const STATUS_NAME = { draft: 'Nháp', pending: 'Đã gửi', approved: 'Đã duyệt', rejected: 'Từ chối' };
+const STATUS_NAME = { draft: 'Nháp', pending: 'Chờ phê duyệt', approved: 'Đã duyệt', rejected: 'Bị trả về' };
 const MAX_SI_SO = 45; // Sĩ số tối đa mỗi lớp (RB9)
 
 let DB, S = null;
@@ -172,7 +172,7 @@ const MENU = {
   hs: [['home', '🏠', 'Trang chủ'], ['kqht', '📊', 'Kết quả học tập'], ['info', '👤', 'Thông tin cá nhân']],
   gv: [['home', '🏠', 'Trang chủ'], ['nhapdiem', '✏️', 'Nhập điểm'], ['capnhat', '🔧', 'Cập nhật điểm'], ['bangdiem', '📋', 'Bảng điểm & tra cứu'], ['chunhiem', '👨‍🏫', 'Lớp chủ nhiệm'], ['lichsu', '🕘', 'Lịch sử sửa điểm']],
   bgh: [['home', '🏠', 'Trang chủ'], ['duyet', '✅', 'Duyệt điểm'], ['lichsu', '🕘', 'Lịch sử sửa điểm']],
-  admin: [['home', '🏠', 'Trang chủ'], ['taikhoan', '🔑', 'Tài khoản & phân quyền'], ['hocsinh', '🧑‍🎓', 'Học sinh'], ['giaovien', '👩‍🏫', 'Giáo viên'], ['lop', '🏫', 'Lớp học'], ['mon', '📚', 'Môn học'], ['phancong', '🗂️', 'Phân công giảng dạy'], ['kyhoc', '🗓️', 'Năm học & học kỳ'], ['lichsu', '🕘', 'Nhật ký hệ thống']]
+  admin: [['home', '🏠', 'Trang chủ'], ['taikhoan', '🔑', 'Tài khoản & phân quyền'], ['hocsinh', '🧑‍🎓', 'Học sinh'], ['giaovien', '👩‍🏫', 'Giáo viên'], ['lop', '🏫', 'Lớp học'], ['mon', '📚', 'Môn học'], ['phancong', '🗂️', 'Phân công giảng dạy'], ['kyhoc', '🗓️', 'Năm học & học kỳ'], ['lichsu', '🕘', 'Lịch sử sửa điểm']]
 };
 
 const A = {};
@@ -318,7 +318,7 @@ function scorePage(mode) {
   const R = rules(), [cid, sb] = state.asg.split('|');
   const sel = `<select onchange="state.asg=this.value;go('${mode}')">${opts(as.map(a => [`${a.classId}|${a.sub}`, `Lớp ${a.classId} – ${subj(a.sub).name}`]), state.asg)}</select>${hkSelect()}`;
   const note = upd
-    ? `<div class="notice warn">Bạn đang cập nhật điểm <b>đã được duyệt</b>. Khi lưu thay đổi, hệ thống yêu cầu nhập lý do giải trình, ghi vào lịch sử sửa điểm và chuyển bảng điểm về trạng thái <b>Đã gửi</b> để Ban giám hiệu duyệt lại. Trong thời gian chờ duyệt, học sinh vẫn thấy điểm đã duyệt trước đó.</div>`
+    ? `<div class="notice warn">Bạn đang cập nhật điểm <b>đã được duyệt</b>. Khi lưu thay đổi, hệ thống yêu cầu nhập lý do giải trình, ghi vào lịch sử sửa điểm và chuyển bảng điểm về trạng thái <b>Chờ phê duyệt</b> để Ban giám hiệu duyệt lại. Trong thời gian chờ duyệt, học sinh vẫn thấy điểm đã duyệt trước đó.</div>`
     : `<div class="notice">Thang điểm 0–10 · ${R.txCols} cột thường xuyên (hệ số ${R.wTx}) · Giữa kỳ (hệ số ${R.wGk}) · Cuối kỳ (hệ số ${R.wCk}). Điểm chỉ hiển thị cho học sinh sau khi BGH duyệt.${hasApproved(cid, sb, state.hk) ? ' Bảng điểm đã duyệt được sửa ở mục <a href="#" onclick="go(\'capnhat\');return false">Cập nhật điểm</a>.' : ''}</div>`;
   const btns = upd
     ? `<button class="btn btn-warn" onclick="A.saveScores(false)">💾 Lưu cập nhật & gửi duyệt lại</button>`
@@ -352,7 +352,7 @@ A.live = sid => { const d = normRow(readRow(sid)); const el = $('#avg_' + sid); 
 A.saveScores = submit => {
   const [cid, sb] = state.asg.split('|'), hk = state.hk, R = rules();
   if (teacherOf(cid, sb, hk) !== S.ref) return toast('Bạn không được phân công môn này cho lớp này trong học kỳ đã chọn', 'err');
-  if (studentsOf(cid).some(s => (rec(s.id, sb, hk) || {}).status === 'pending')) return toast('Bảng điểm đang ở trạng thái Đã gửi, chờ Ban giám hiệu duyệt – không thể sửa', 'err');
+  if (studentsOf(cid).some(s => (rec(s.id, sb, hk) || {}).status === 'pending')) return toast('Bảng điểm đang Chờ phê duyệt, không thể sửa', 'err');
   const list = activeOf(cid), errs = [], rows = {};
   document.querySelectorAll('input.sc').forEach(i => i.classList.remove('bad'));
   list.forEach(s => {
@@ -422,7 +422,7 @@ PAGES.gv.chunhiem = () => {
 /* ---- Lịch sử (GV / BGH / Admin) ---- */
 const logPage = () => {
   const logs = S.role === 'gv' ? DB.logs.filter(l => l.by === S.ref) : DB.logs;
-  content(`${title('🕘', S.role === 'admin' ? 'Nhật ký hệ thống' : 'Lịch sử sửa điểm')}<div class="card"><div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th>Người thực hiện</th><th>Học sinh</th><th>Môn</th><th>HK</th><th class="left">Giá trị cũ</th><th class="left">Giá trị mới</th><th class="left">Lý do / Ghi chú</th></tr></thead><tbody>
+  content(`${title('🕘', 'Lịch sử sửa điểm')}<div class="card"><div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th>Người thực hiện</th><th>Học sinh</th><th>Môn</th><th>HK</th><th class="left">Giá trị cũ</th><th class="left">Giá trị mới</th><th class="left">Lý do / Ghi chú</th></tr></thead><tbody>
   ${logs.slice(0, 300).map(l => `<tr><td>${esc(l.time)}</td><td>${esc(l.byName || l.by)}</td><td>${esc(l.sname || '')} <small>${esc(l.sid || '')}</small></td><td>${l.sub ? esc(subj(l.sub) ? subj(l.sub).name : l.sub) : ''}</td><td>${l.hk || ''}</td><td class="left">${esc(l.old || '')}</td><td class="left">${esc(l.neu || '')}</td><td class="left">${esc(l.reason || l.note || '')}</td></tr>`).join('') || '<tr><td colspan="8">Chưa có lịch sử.</td></tr>'}
   </tbody></table></div></div>`);
 };
@@ -484,7 +484,7 @@ PAGES.admin.taikhoan = () => {
   const list = DB.users.filter(u => (!f.role || u.role === f.role) && (u.username + ' ' + u.name).toLowerCase().includes(f.q.toLowerCase())).slice(0, 200);
   content(`${title('🔑', 'Quản lý tài khoản & phân quyền')}<div class="card"><div class="toolbar">
   <input placeholder="🔍 Tìm tài khoản / tên" value="${esc(f.q)}" oninput="state.uf={q:this.value,role:state.uf?state.uf.role:''};A.keepFocus('taikhoan')">
-  <select onchange="state.uf={q:state.uf?state.uf.q:'',role:this.value};go('taikhoan')">${opts([['', 'Tất cả vai trò'], ...Object.entries(ROLE_NAME)], f.role)}</select><span class="grow"></span></div>
+  <select onchange="state.uf={q:state.uf?state.uf.q:'',role:this.value};go('taikhoan')">${opts([['', 'Tất cả vai trò'], ...Object.entries(ROLE_NAME)], f.role)}</select><span class="grow"></span><button class="btn btn-success" onclick="A.addAccount()">➕ Tạo tài khoản</button></div>
   <div class="table-wrap"><table><thead><tr><th class="left">Tên đăng nhập</th><th class="left">Họ tên</th><th>Vai trò</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
   ${list.map(u => `<tr><td class="left"><b>${esc(u.username)}</b></td><td class="left">${esc(u.name)}</td>
   <td>${u.role === 'hs' || u.role === 'gv' ? ROLE_NAME[u.role] : `<select onchange="A.setRole('${u.username}',this.value)">${opts([['bgh', 'Ban giám hiệu'], ['admin', 'Quản trị viên']], u.role)}</select>`}</td>
@@ -533,6 +533,22 @@ A.addTeacher = () => modal('➕ Thêm giáo viên', `<div class="form-grid"><lab
   const ok = await act('add_teacher', { name: n });
   if (ok) { const t = DB.teachers.find(x => !before.has(x.id)); toast(t ? 'Đã tạo tài khoản ' + t.id + ' (mật khẩu 123)' : 'Đã thêm giáo viên'); }
   return ok;
+});
+
+A.addYear = () => modal('➕ Thêm năm học mới', `<div class="form-grid">
+  <label>Tên năm học<input id="ny" placeholder="VD: 2027 - 2028"></label>
+  <label>Ngày bắt đầu năm<input type="date" id="nys"></label><label>Ngày kết thúc năm<input type="date" id="nye"></label>
+  <label>Học kỳ 1 bắt đầu<input type="date" id="n1s"></label><label>Học kỳ 1 kết thúc<input type="date" id="n1e"></label>
+  <label>Học kỳ 2 bắt đầu<input type="date" id="n2s"></label><label>Học kỳ 2 kết thúc<input type="date" id="n2e"></label></div>
+  <p><small>Năm học mới phải bắt đầu sau năm học hiện hành. Sau khi tạo, năm này trở thành năm học hiện hành.</small></p>`, 'Tạo năm học', () =>
+  act('add_year', { name: val('ny'), start: val('nys'), end: val('nye'), hk1s: val('n1s'), hk1e: val('n1e'), hk2s: val('n2s'), hk2e: val('n2e') }, 'Đã tạo năm học mới'));
+A.delYear = () => { if (confirm('Xóa năm học hiện hành? Chỉ xóa được khi năm học chưa có phân công hoặc điểm.')) act('del_year', {}, 'Đã xóa năm học'); };
+
+A.addAccount = () => modal('➕ Tạo tài khoản', `<div class="form-grid"><label>Tên đăng nhập<input id="au" placeholder="VD: bgh2"></label>
+  <label>Vai trò<select id="ar"><option value="bgh">Ban giám hiệu</option><option value="admin">Quản trị viên</option></select></label></div>
+  <p><small>Mật khẩu mặc định 123. Tài khoản giáo viên và học sinh được tạo khi thêm ở mục Giáo viên hoặc Học sinh.</small></p>`, 'Tạo', () => {
+  const u = val('au').trim(); if (!u) { toast('Nhập tên đăng nhập', 'err'); return false; }
+  return act('add_account', { username: u, role: val('ar') }, 'Đã tạo tài khoản ' + u + ' (mật khẩu 123)');
 });
 
 PAGES.admin.hocsinh = () => {
@@ -632,7 +648,7 @@ A.addAssign = () => modal('➕ Thêm phân công', `<div class="form-grid"><labe
 });
 
 PAGES.admin.kyhoc = () => content(`${title('🗓️', 'Năm học & học kỳ')}
-  <div class="card"><h3>Năm học hiện hành</h3><div class="toolbar"><input id="yr" value="${esc(DB.settings.year)}"><button class="btn btn-success" onclick="A.saveYear()">💾 Lưu</button></div></div>
+  <div class="card"><h3>Năm học hiện hành</h3><div class="toolbar"><input id="yr" value="${esc(DB.settings.year)}"><button class="btn btn-success" onclick="A.saveYear()">💾 Lưu</button> <button class="btn btn-success" onclick="A.addYear()">➕ Thêm năm học</button> <button class="btn btn-danger" onclick="A.delYear()">🗑️ Xóa năm học hiện hành</button></div></div>
   ${[1, 2].map(hk => `<div class="card"><h3>Học kỳ ${hk}</h3>
   <div class="form-grid"><label>Ngày bắt đầu<input type="date" id="hs${hk}" value="${hkSet(hk).start}"></label><label>Ngày kết thúc<input type="date" id="he${hk}" value="${hkSet(hk).end}"></label></div><br>
   <button class="btn btn-success" onclick="A.saveWindow(${hk})">💾 Lưu học kỳ ${hk}</button></div>`).join('')}`);
@@ -651,3 +667,15 @@ A.saveWindow = hk => {
 /* ----------------------------- KHỞI ĐỘNG ----------------------------- */
 // Còn phiên đăng nhập trong tab này thì tải lại dữ liệu; phiên hết hạn (server khởi động lại) thì về màn đăng nhập
 if (TOKEN) loadDB().then(enterApp).catch(e => { endSession(); toast(e.message, 'err'); });
+
+/* ----------------------------- ĐỔI MẬT KHẨU ----------------------------- */
+A.changePw = () => modal('🔑 Đổi mật khẩu',
+  `<div class="form-grid"><label>Mật khẩu hiện tại<input id="pwOld" type="password" autocomplete="current-password"></label>
+   <label>Mật khẩu mới (tối thiểu 6 ký tự)<input id="pwNew" type="password" autocomplete="new-password"></label>
+   <label>Nhập lại mật khẩu mới<input id="pwNew2" type="password" autocomplete="new-password"></label></div>`,
+  'Đổi mật khẩu', () => {
+    const o = val('pwOld') || '', n = val('pwNew') || '';
+    if (n.length < 6) { toast('Mật khẩu mới tối thiểu 6 ký tự', 'err'); return false; }
+    if (n !== (val('pwNew2') || '')) { toast('Hai mật khẩu mới không khớp', 'err'); return false; }
+    return act('change_pw', { old: o, new: n }, 'Đã đổi mật khẩu');
+  });

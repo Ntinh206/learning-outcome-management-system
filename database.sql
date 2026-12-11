@@ -5,6 +5,7 @@ GO
 USE QLKQ_HanThuyen;
 GO
 
+-- Tài khoản đăng nhập của mọi người dùng. vaiTro cho biết là Quản trị, Ban giám hiệu, Giáo viên hay Học sinh.
 CREATE TABLE TaiKhoan (
   maTK INT IDENTITY(1,1) PRIMARY KEY,
   tenDangNhap NVARCHAR(50) NOT NULL UNIQUE,
@@ -12,6 +13,7 @@ CREATE TABLE TaiKhoan (
   vaiTro NVARCHAR(20) NOT NULL CHECK (vaiTro IN (N'Quản trị',N'Ban giám hiệu',N'Giáo viên',N'Học sinh')),
   trangThai NVARCHAR(20) NOT NULL DEFAULT N'Hoạt động' CHECK (trangThai IN (N'Hoạt động',N'Khóa'))
 );
+-- Thông tin giáo viên. Mỗi giáo viên gắn với đúng một tài khoản.
 CREATE TABLE GiaoVien (
   maGV NVARCHAR(20) PRIMARY KEY,
   hoTen NVARCHAR(100) NOT NULL,
@@ -20,6 +22,7 @@ CREATE TABLE GiaoVien (
   chucVu NVARCHAR(50),
   maTK INT NOT NULL UNIQUE REFERENCES TaiKhoan(maTK)
 );
+-- Năm học, ví dụ 2026 - 2027.
 CREATE TABLE NamHoc (
   maNamHoc NVARCHAR(20) PRIMARY KEY,
   tenNamHoc NVARCHAR(50) NOT NULL,
@@ -27,6 +30,7 @@ CREATE TABLE NamHoc (
   ngayKetThuc DATE NOT NULL,
   CHECK (ngayKetThuc > ngayBatDau)  -- RB2
 );
+-- Học kỳ, thuộc một năm học. Thời gian học kỳ phải nằm trong năm học.
 CREATE TABLE HocKy (
   maHK NVARCHAR(20) PRIMARY KEY,
   tenHK NVARCHAR(50) NOT NULL,
@@ -35,13 +39,15 @@ CREATE TABLE HocKy (
   maNamHoc NVARCHAR(20) NOT NULL REFERENCES NamHoc(maNamHoc),
   CHECK (ngayKetThuc > ngayBatDau)  -- RB2
 );
+-- Lớp học. siSo là số học sinh đang học (tự cập nhật). maGVCN là giáo viên chủ nhiệm.
 CREATE TABLE LopHoc (
   maLop NVARCHAR(20) PRIMARY KEY,
   tenLop NVARCHAR(50) NOT NULL,
   khoi INT NOT NULL CHECK (khoi IN (10,11,12)),
   siSo INT NOT NULL DEFAULT 0 CHECK (siSo >= 0 AND siSo <= 45),  -- RB1, RB9
-  maGV NVARCHAR(20) REFERENCES GiaoVien(maGV)
+  maGVCN NVARCHAR(20) REFERENCES GiaoVien(maGV)
 );
+-- Học sinh, thuộc một lớp và gắn với một tài khoản. Phụ huynh dùng chung tài khoản của học sinh.
 CREATE TABLE HocSinh (
   maHS NVARCHAR(20) PRIMARY KEY,
   hoTen NVARCHAR(100) NOT NULL,
@@ -53,12 +59,14 @@ CREATE TABLE HocSinh (
   maLop NVARCHAR(20) NOT NULL REFERENCES LopHoc(maLop),
   maTK INT NOT NULL UNIQUE REFERENCES TaiKhoan(maTK)
 );
+-- Môn học. heSoMon là hệ số môn, dùng khi tính điểm trung bình học kỳ.
 CREATE TABLE MonHoc (
   maMon NVARCHAR(20) PRIMARY KEY,
   tenMon NVARCHAR(100) NOT NULL,
   soTiet INT NOT NULL DEFAULT 2 CHECK (soTiet > 0),
   heSoMon DECIMAL(4,2) NOT NULL DEFAULT 1 CHECK (heSoMon > 0)  -- RB1
 );
+-- Bảng điểm của một lớp, một môn, một học kỳ. Đi qua các trạng thái: Nháp, Đã gửi (chờ duyệt), Đã duyệt hoặc Từ chối.
 CREATE TABLE BangDiem (
   maBD INT IDENTITY(1,1) PRIMARY KEY,
   trangThai NVARCHAR(20) NOT NULL DEFAULT N'Nháp' CHECK (trangThai IN (N'Nháp',N'Đã gửi',N'Đã duyệt',N'Từ chối')),
@@ -73,6 +81,7 @@ CREATE TABLE BangDiem (
   CHECK ((trangThai = N'Từ chối' AND lyDoTuChoi IS NOT NULL AND LTRIM(RTRIM(lyDoTuChoi)) <> N'') OR (trangThai <> N'Từ chối'
       AND lyDoTuChoi IS NULL))
 );
+-- Phân công giáo viên dạy một môn cho một lớp trong một học kỳ. Mỗi cặp (môn, lớp, học kỳ) chỉ có một giáo viên. maBD trỏ tới bảng điểm của phân công đó.
 CREATE TABLE PhanCong (
   maPC INT IDENTITY(1,1) PRIMARY KEY,
   ngayPhanCong DATE DEFAULT (CAST(GETDATE() AS DATE)),
@@ -85,6 +94,7 @@ CREATE TABLE PhanCong (
 );
 -- SQL Server chỉ cho 1 giá trị NULL trong UNIQUE thường => dùng unique index có lọc
 CREATE UNIQUE INDEX UX_PhanCong_maBD ON PhanCong(maBD) WHERE maBD IS NOT NULL;
+-- Từng cột điểm của một học sinh trong một bảng điểm: miệng, 15 phút, 1 tiết, giữa kỳ, cuối kỳ.
 CREATE TABLE Diem (
   maDiem INT IDENTITY(1,1) PRIMARY KEY,
   loaiDiem NVARCHAR(20) NOT NULL CHECK (loaiDiem IN (N'Miệng',N'15 phút',N'1 tiết',N'Giữa kỳ',N'Cuối kỳ')),
@@ -93,6 +103,7 @@ CREATE TABLE Diem (
   maBD INT NOT NULL REFERENCES BangDiem(maBD),
   maHS NVARCHAR(20) NOT NULL REFERENCES HocSinh(maHS)
 );
+-- Lịch sử sửa điểm đã duyệt: điểm cũ, điểm mới, lý do, người sửa, thời gian sửa. Bảng này không được sửa hay xóa.
 CREATE TABLE LichSuSuaDiem (
   maLS INT IDENTITY(1,1) PRIMARY KEY,
   diemCu DECIMAL(4,2) NOT NULL,
@@ -103,6 +114,7 @@ CREATE TABLE LichSuSuaDiem (
   maTKSua INT NOT NULL REFERENCES TaiKhoan(maTK),
   CHECK (diemCu <> diemMoi)  -- RB8
 );
+-- Điểm trung bình và xếp loại của học sinh trong một học kỳ. Chỉ do ứng dụng ghi tự động khi mọi bảng điểm của lớp đã duyệt, không nhập tay.
 CREATE TABLE KetQuaHocTap (
   maKQ INT IDENTITY(1,1) PRIMARY KEY,
   diemTrungBinh DECIMAL(4,1) NOT NULL,
@@ -112,26 +124,11 @@ CREATE TABLE KetQuaHocTap (
   UNIQUE (maHS, maHK)  -- RB3
 );
 
--- Nhật ký hệ thống: các thao tác của quản trị / ban giám hiệu (duyệt, từ chối, chuyển lớp, đổi học kỳ...). Lịch sử sửa điểm nằm ở LichSuSuaDiem
-CREATE TABLE NhatKy (
-  maNK INT IDENTITY(1,1) PRIMARY KEY,
-  thoiGian DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
-  ghiChu NVARCHAR(500) NOT NULL,
-  maTK INT NULL REFERENCES TaiKhoan(maTK),
-  maHS NVARCHAR(20) NULL,
-  maLop NVARCHAR(20) NULL,
-  maMon NVARCHAR(20) NULL,
-  maHK NVARCHAR(20) NULL
-);
 
--- Bảng kỹ thuật cho backend: người đang thao tác, dùng cho RB7, RB8 (ứng dụng ghi 1 dòng trước khi INSERT/UPDATE Diem)
-CREATE TABLE PhienSua (
-  maTK INT NOT NULL,
-  lyDo NVARCHAR(500) NOT NULL
-);
 GO
 
 -- RB3, RB5: mỗi tài khoản gắn tối đa một đối tượng; vai trò khớp đối tượng
+-- Khi thêm giáo viên: tài khoản phải có vai trò Giáo viên và chưa gắn với học sinh nào.
 CREATE TRIGGER tg_tk_gv ON GiaoVien AFTER INSERT AS
 BEGIN
   SET NOCOUNT ON;
@@ -147,6 +144,7 @@ BEGIN
   END;
 END;
 GO
+-- Khi thêm học sinh: tài khoản phải có vai trò Học sinh và chưa gắn với giáo viên nào.
 CREATE TRIGGER tg_tk_hs ON HocSinh AFTER INSERT AS
 BEGIN
   SET NOCOUNT ON;
@@ -163,6 +161,7 @@ BEGIN
 END;
 GO
 -- RB5: không đổi vai trò tài khoản đã gắn với giáo viên / học sinh
+-- Không cho đổi vai trò của tài khoản đang gắn với giáo viên hoặc học sinh.
 CREATE TRIGGER tg_tk_role ON TaiKhoan AFTER UPDATE AS
 BEGIN
   SET NOCOUNT ON;
@@ -177,6 +176,7 @@ END;
 GO
 
 -- RB4: mỗi năm học tối đa 2 học kỳ, nằm trong năm học, không chồng lấn (INSERT và UPDATE)
+-- Mỗi năm học tối đa 2 học kỳ; học kỳ phải nằm trong năm học; hai học kỳ của cùng năm không được chồng lấn thời gian.
 CREATE TRIGGER tg_hk_rb4 ON HocKy AFTER INSERT, UPDATE AS
 BEGIN
   SET NOCOUNT ON;
@@ -200,7 +200,19 @@ BEGIN
 END;
 GO
 
+-- RB4: học kỳ không được xóa, năm học luôn đủ 2 học kỳ
+-- Không cho xóa học kỳ lẻ. Chỉ xóa được khi ứng dụng xóa cả năm học (đặt cờ xoaNamHoc trong phiên làm việc).
+CREATE TRIGGER tg_hk_nodel ON HocKy INSTEAD OF DELETE AS
+BEGIN
+  SET NOCOUNT ON;
+  IF ISNULL(CAST(SESSION_CONTEXT(N'xoaNamHoc') AS INT), 0) = 0
+    THROW 50026, N'Không được xóa học kỳ lẻ; chỉ xóa cả năm học', 1;
+  DELETE FROM HocKy WHERE maHK IN (SELECT maHK FROM deleted);
+END;
+GO
+
 -- RB6: quy trình bảng điểm (Nháp→Đã gửi→Đã duyệt/Từ chối; Từ chối→Đã gửi; Đã duyệt→Đã gửi khi sửa lại)
+-- Chỉ cho đổi trạng thái bảng điểm theo đúng quy trình. Người phê duyệt hoặc từ chối phải là Ban giám hiệu.
 CREATE TRIGGER tg_bd_flow ON BangDiem AFTER UPDATE AS
 BEGIN
   SET NOCOUNT ON;
@@ -222,13 +234,17 @@ BEGIN
 END;
 GO
 
--- RB7: chỉ GV được phân công / HS đang học đúng lớp; khóa khi Đã gửi
+-- Ngữ cảnh phiên: ứng dụng ghi maTK người thao tác và lý do giải trình trước mỗi lệnh sửa điểm
+-- (sp_set_session_context), thay cho bảng tạm PhienSua dùng chung giữa các giao dịch.
+-- RB7: chỉ GV được phân công (tài khoản đang hoạt động) mới được nhập/sửa điểm; HS phải đang học đúng lớp
+-- Khi thêm điểm: chỉ giáo viên được phân công (tài khoản đang hoạt động) mới được thêm; học sinh phải đang học đúng lớp; không thêm điểm vào bảng đã gửi hoặc đã duyệt; điểm miệng tối đa 3 cột.
 CREATE TRIGGER tg_diem_ins ON Diem AFTER INSERT AS
 BEGIN
   SET NOCOUNT ON;
+  SET XACT_ABORT ON;
   IF EXISTS (SELECT 1 FROM inserted i WHERE NOT EXISTS(
-      SELECT 1 FROM PhienSua s JOIN TaiKhoan t ON t.maTK=s.maTK AND t.trangThai=N'Hoạt động'
-      JOIN GiaoVien g ON g.maTK=s.maTK JOIN PhanCong p ON p.maGV=g.maGV WHERE p.maBD=i.maBD))
+      SELECT 1 FROM TaiKhoan t JOIN GiaoVien g ON g.maTK=t.maTK JOIN PhanCong p ON p.maGV=g.maGV
+      WHERE t.maTK=CAST(SESSION_CONTEXT(N'maTK') AS INT) AND t.trangThai=N'Hoạt động' AND p.maBD=i.maBD))
   BEGIN
     ROLLBACK TRANSACTION;
     THROW 50013, N'Chỉ giáo viên được phân công (tài khoản đang hoạt động) mới được nhập/sửa điểm', 1;
@@ -245,23 +261,24 @@ BEGIN
     THROW 50015, N'Học sinh không đang học hoặc không thuộc lớp được phân công', 1;
   END;
   IF EXISTS (SELECT 1 FROM inserted i WHERE i.loaiDiem=N'Miệng'
-      AND (SELECT COUNT(*) FROM Diem d WHERE d.maBD=i.maBD AND d.maHS=i.maHS AND d.loaiDiem=N'Miệng') > 4)
+      AND (SELECT COUNT(*) FROM Diem d WHERE d.maBD=i.maBD AND d.maHS=i.maHS AND d.loaiDiem=N'Miệng') > 3)
   BEGIN
     ROLLBACK TRANSACTION;
-    THROW 50016, N'Điểm miệng tối đa 4 cột', 1;
+    THROW 50016, N'Điểm miệng tối đa 3 cột', 1;
   END;
 END;
 GO
 
--- RB7 + RB8 gộp một trigger (để kiểm tra trước, ghi lịch sử sau, tránh phụ thuộc thứ tự trigger)
+-- RB7 + RB8 gộp một trigger: kiểm tra trước, ghi lịch sử sau
+-- Khi sửa điểm: kiểm tra quyền như khi thêm; không sửa được bảng đang chờ duyệt. Nếu bảng đã duyệt thì ghi lịch sử (lý do và người sửa lấy từ phiên làm việc), rồi chuyển bảng về Đã gửi để Ban giám hiệu duyệt lại.
 CREATE TRIGGER tg_diem_upd ON Diem AFTER UPDATE AS
 BEGIN
   SET NOCOUNT ON;
   SET XACT_ABORT ON;  -- lỗi CHECK bên trong trigger (vd. lý do rỗng) phải hủy cả lệnh sửa điểm
   IF NOT UPDATE(giaTri) RETURN;
   IF EXISTS (SELECT 1 FROM inserted i WHERE NOT EXISTS(
-      SELECT 1 FROM PhienSua s JOIN TaiKhoan t ON t.maTK=s.maTK AND t.trangThai=N'Hoạt động'
-      JOIN GiaoVien g ON g.maTK=s.maTK JOIN PhanCong p ON p.maGV=g.maGV WHERE p.maBD=i.maBD))
+      SELECT 1 FROM TaiKhoan t JOIN GiaoVien g ON g.maTK=t.maTK JOIN PhanCong p ON p.maGV=g.maGV
+      WHERE t.maTK=CAST(SESSION_CONTEXT(N'maTK') AS INT) AND t.trangThai=N'Hoạt động' AND p.maBD=i.maBD))
   BEGIN
     ROLLBACK TRANSACTION;
     THROW 50017, N'Chỉ giáo viên được phân công (tài khoản đang hoạt động) mới được nhập/sửa điểm', 1;
@@ -272,14 +289,15 @@ BEGIN
     THROW 50018, N'Bảng điểm đang chờ duyệt, không thể sửa', 1;
   END;
 
--- RB8: sửa điểm của bảng điểm Đã duyệt → ghi lịch sử, đưa bảng điểm về Đã gửi
+  -- RB8: sửa điểm khi bảng đã duyệt -> ghi lịch sử (người sửa, lý do lấy từ ngữ cảnh phiên)
   INSERT INTO LichSuSuaDiem(diemCu, diemMoi, lyDo, maDiem, maTKSua)
-  SELECT d.giaTri, i.giaTri, s.lyDo, i.maDiem, s.maTK
+  SELECT d.giaTri, i.giaTri, CAST(SESSION_CONTEXT(N'lyDo') AS NVARCHAR(500)), i.maDiem,
+         CAST(SESSION_CONTEXT(N'maTK') AS INT)
   FROM inserted i JOIN deleted d ON d.maDiem=i.maDiem
   JOIN BangDiem b ON b.maBD=i.maBD
-  CROSS JOIN (SELECT TOP 1 maTK, lyDo FROM PhienSua) s
   WHERE d.giaTri <> i.giaTri AND b.trangThai=N'Đã duyệt';
 
+  -- bảng đã duyệt quay về Đã gửi để BGH duyệt lại
   UPDATE BangDiem SET trangThai=N'Đã gửi', ngayGui=CAST(GETDATE() AS DATE), ngayPheDuyet=NULL, maTKPheDuyet=NULL
   WHERE trangThai=N'Đã duyệt' AND maBD IN (SELECT i.maBD FROM inserted i JOIN deleted d ON d.maDiem=i.maDiem
       WHERE d.giaTri <> i.giaTri);
@@ -287,19 +305,26 @@ END;
 GO
 
 -- RB8: lịch sử không được sửa/xóa
+-- Lịch sử sửa điểm không được sửa.
 CREATE TRIGGER tg_ls_noupd ON LichSuSuaDiem INSTEAD OF UPDATE AS
 BEGIN
   SET NOCOUNT ON;
   THROW 50019, N'Không được sửa lịch sử', 1; END;
 GO
+-- Lịch sử sửa điểm không được xóa.
 CREATE TRIGGER tg_ls_nodel ON LichSuSuaDiem INSTEAD OF DELETE AS
 BEGIN
   SET NOCOUNT ON;
   THROW 50020, N'Không được xóa lịch sử', 1; END;
 GO
+-- Không xóa điểm khi bảng đã gửi/duyệt (bảng đã duyệt: nhập lại giá trị mới để có lịch sử)
+-- và không xóa điểm đã có lịch sử
+-- Khi xóa điểm: không xóa được nếu bảng đã gửi hoặc đã duyệt, và không xóa được điểm đã có lịch sử sửa.
 CREATE TRIGGER tg_diem_nodel ON Diem INSTEAD OF DELETE AS
 BEGIN
   SET NOCOUNT ON;
+  IF EXISTS (SELECT 1 FROM deleted d JOIN BangDiem b ON b.maBD=d.maBD WHERE b.trangThai NOT IN (N'Nháp',N'Từ chối'))
+    THROW 50023, N'Không xóa điểm khi bảng điểm đã gửi hoặc đã duyệt; hãy nhập lại giá trị mới', 1;
   IF EXISTS (SELECT 1 FROM deleted d WHERE EXISTS(SELECT 1 FROM LichSuSuaDiem WHERE maDiem=d.maDiem))
     THROW 50021, N'Điểm đã có lịch sử sửa, không được xóa', 1;
   DELETE FROM Diem WHERE maDiem IN (SELECT maDiem FROM deleted);
@@ -307,6 +332,7 @@ END;
 GO
 
 -- RB9: sĩ số = số học sinh đang học, tự cập nhật
+-- Tự cập nhật sĩ số lớp bằng số học sinh đang học khi thêm, chuyển lớp hoặc nghỉ học.
 CREATE TRIGGER tg_siso ON HocSinh AFTER INSERT, UPDATE, DELETE AS
 BEGIN
   SET NOCOUNT ON;
@@ -316,6 +342,7 @@ BEGIN
 END;
 GO
 -- RB9: sĩ số không được sửa tay
+-- Không cho sửa tay sĩ số lớp. Sĩ số phải đúng bằng số học sinh đang học.
 CREATE TRIGGER tg_siso_chk ON LopHoc AFTER UPDATE AS
 BEGIN
   SET NOCOUNT ON;
@@ -329,6 +356,7 @@ END;
 GO
 
 -- ĐTB học kỳ = Σ(giaTri×heSo×heSoMon)/Σ(heSo×heSoMon) trên bảng điểm Đã duyệt; xếp loại suy ra từ ĐTB (RB11)
+-- Điểm trung bình học kỳ của từng học sinh, chỉ tính trên bảng điểm đã duyệt. Công thức: tổng(điểm x hệ số x hệ số môn) chia cho tổng(hệ số x hệ số môn).
 CREATE VIEW v_DTB AS
 SELECT d.maHS, p.maHK,
   CAST(ROUND(CAST(SUM(d.giaTri*d.heSo*m.heSoMon) AS DECIMAL(18,6)) / CAST(SUM(d.heSo*m.heSoMon) AS DECIMAL(18,6)), 1) AS DECIMAL(4,1)) AS diemTrungBinh
@@ -338,6 +366,7 @@ JOIN PhanCong p ON p.maBD=b.maBD
 JOIN MonHoc m ON m.maMon=p.maMon
 GROUP BY d.maHS, p.maHK;
 GO
+-- Xếp loại học lực từ điểm trung bình: từ 8 là Giỏi, từ 6.5 là Khá, từ 5 là Trung bình, từ 3.5 là Yếu, dưới 3.5 là Kém.
 CREATE VIEW v_KetQuaHK AS
 SELECT maHS, maHK, diemTrungBinh,
   CASE WHEN diemTrungBinh>=8 THEN N'Giỏi' WHEN diemTrungBinh>=6.5 THEN N'Khá' WHEN diemTrungBinh>=5 THEN N'Trung bình' WHEN diemTrungBinh>=3.5 THEN N'Yếu' ELSE N'Kém' END AS xepLoai
@@ -345,6 +374,7 @@ FROM v_DTB;
 GO
 
 -- RB11: chỉ tính kết quả khi mọi bảng điểm của lớp trong học kỳ đã duyệt; ĐTB/xếp loại không nhập tay
+-- Chỉ cho ghi kết quả học tập khi mọi bảng điểm của lớp trong học kỳ đã duyệt, và điểm trung bình, xếp loại phải đúng công thức (không nhập tay).
 CREATE TRIGGER tg_kq_ins ON KetQuaHocTap AFTER INSERT AS
 BEGIN
   SET NOCOUNT ON;
@@ -369,8 +399,8 @@ INSERT INTO TaiKhoan(tenDangNhap,matKhau,vaiTro) VALUES
   (N'bgh',N'bgh123',N'Ban giám hiệu');
 INSERT INTO NamHoc VALUES (N'NH2627',N'2026 - 2027','2026-09-05','2027-05-25');
 INSERT INTO HocKy VALUES
-  (N'HK1',N'Học kỳ 1','2026-09-05','2026-12-25',N'NH2627'),
-  (N'HK2',N'Học kỳ 2','2027-01-05','2027-05-25',N'NH2627');
+  (N'NH2627-HK1',N'Học kỳ 1','2026-09-05','2026-12-25',N'NH2627'),
+  (N'NH2627-HK2',N'Học kỳ 2','2027-01-05','2027-05-25',N'NH2627');
 INSERT INTO MonHoc VALUES
   (N'toan',N'Toán',4,1),
   (N'van',N'Ngữ văn',4,1),
