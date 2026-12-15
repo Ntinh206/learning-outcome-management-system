@@ -10,12 +10,13 @@ const nowStr = () => new Date().toLocaleString('vi-VN');
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const fmtDate = d => d ? d.split('-').reverse().join('/') : '';
 const pad = n => String(n).padStart(2, '0');
-const round1 = x => Math.round(x * 10) / 10;
+// Làm tròn 0.1; toFixed bỏ sai số nhị phân để 7.95 thành 8.0 (giống ROUND trong SQL Server)
+const round1 = x => Math.round(Number((x * 10).toFixed(6))) / 10;
 const isNum = v => v !== null && v !== undefined && v !== '' && !isNaN(v);
 const clone = o => JSON.parse(JSON.stringify(o));
 const GRADE_LETTER = { 10: 'C', 11: 'B', 12: 'A' };
 const ROLE_NAME = { hs: 'Học sinh', gv: 'Giáo viên', bgh: 'Ban giám hiệu', admin: 'Quản trị viên' };
-const STATUS_NAME = { draft: 'Nháp', pending: 'Chờ phê duyệt', approved: 'Đã duyệt', rejected: 'Bị trả về' };
+const STATUS_NAME = { draft: 'Nháp', pending: 'Đã gửi', approved: 'Đã duyệt', rejected: 'Từ chối' };
 const MAX_SI_SO = 45; // Sĩ số tối đa mỗi lớp (RB9)
 
 let DB, S = null;
@@ -87,20 +88,32 @@ const teacherName = id => (tea(id) || {}).name || '—';
 const hsOf = id => (subj(id) && subj(id).heSoMon) || 1;                 // hệ số môn (MonHoc.heSoMon)
 const assignsFor = (teacherId, hk) => DB.assign.filter(a => a.teacher === teacherId && a.hk === hk);
 const teacherOf = (cid, sub, hk) => { const a = DB.assign.find(x => x.classId === cid && x.sub === sub && x.hk === hk); return a ? a.teacher : ''; };
-const pubOf = r => (r && r.status === 'approved') ? r.pub : null;      // chỉ điểm đã được BGH duyệt (RB11)
+const pubOf = r => (r && r.status === 'approved') ? r.pub : null;      // chỉ điểm đã được BGH duyệt (RB10)
 const activeOf = cid => studentsOf(cid).filter(s => s.trangThai !== 'Nghỉ học');   // sĩ số = học sinh đang học (RB9)
-// Mọi bảng điểm của lớp trong học kỳ đã được duyệt (RB11)
+// Mọi bảng điểm của lớp trong học kỳ đã được duyệt (RB10)
+const classSubs = (cid, hk) => { const set = new Set(DB.assign.filter(a => a.classId === cid && a.hk === hk).map(a => a.sub)); return DB.subjects.map(x => x.id).filter(id => set.has(id)); };
 const classHkApproved = (cid, hk) => DB.assign.filter(a => a.classId === cid && a.hk === hk)
   .every(a => activeOf(cid).every(s => { const r = rec(s.id, a.sub, hk); return !!r && r.status === 'approved'; }));
 
 /* ----------------------------- TÍNH ĐIỂM ----------------------------- */
-function calcAvg(d) {
-  if (!d || !isNum(d.gk) || !isNum(d.ck)) return null;
-  const R = rules(), tx = (d.tx || []).slice(0, R.txCols).filter(isNum).map(Number);
-  if (tx.length < R.txCols) return null;
-  const sum = tx.reduce((a, b) => a + b, 0) * R.wTx + d.gk * R.wGk + d.ck * R.wCk;
-  return round1(sum / (tx.length * R.wTx + R.wGk + R.wCk));
+// Các cột điểm lấy từ RULES.cols (server.py). Mỗi cột có n ô điểm và hệ số w.
+const COLS = () => rules().cols;
+const cellsOf = (d, c) => Array.from({ length: c.n }, (_, i) => ((d && d[c.key]) || [])[i] ?? null);
+const allCells = d => COLS().flatMap(c => cellsOf(d, c));
+const colHeads = () => COLS().flatMap(c => c.n > 1 ? Array.from({ length: c.n }, (_, i) => `${c.h} ${i + 1}`) : [c.h]);
+const emptyDraft = () => Object.fromEntries(COLS().map(c => [c.key, Array(c.n).fill(null)]));
+const scaleNote = () => COLS().map(c => `${c.h}${c.n > 1 ? ' (' + c.n + ' cột)' : ''} (hệ số ${c.w})`).join(' · ');
+
+// Điểm môn chưa làm tròn (dùng để tổng hợp). Đủ khi mọi ô điểm của mọi cột đã có.
+function calcAvgRaw(d) {
+  let sum = 0, den = 0;
+  for (const c of COLS()) for (const v of cellsOf(d, c)) {
+    if (!isNum(v)) return null;
+    sum += Number(v) * c.w; den += c.w;
+  }
+  return den > 0 ? sum / den : null;
 }
+function calcAvg(d) { const v = calcAvgRaw(d); return v === null ? null : round1(v); }
 function xepLoai(avg) {
   if (avg === null || avg === undefined) return '—';
   const R = rules();
@@ -111,35 +124,42 @@ const badge = t => {
   return t && t !== '—' ? `<span class="badge b-${m[t] || 'tb'}">${esc(t)}</span>` : '—';
 };
 const sBadge = s => `<span class="badge b-${s}">${STATUS_NAME[s] || s}</span>`;
-const fmt = v => isNum(v) ? Number(v).toFixed(1).replace(/\.0$/, '') : '—';
+const fmt = v => isNum(v) ? round1(Number(v)).toFixed(1).replace(/\.0$/, '') : '—';
 
+// ĐTB học kỳ: theo các môn lớp học trong học kỳ; chỉ tính khi mọi môn đã đủ điểm và được duyệt (RB10)
 function hkResult(sid, hk, pub = true, subs = null) {
-  const list = subs || DB.subjects.map(s => s.id);
+  const st = stu(sid);
+  const list = subs || (st ? classSubs(st.classId, hk) : []);
   const rows = list.map(id => {
     const r = rec(sid, id, hk);
     const d = r ? (pub ? pubOf(r) : r.draft) : null;
-    return { sub: id, d, avg: calcAvg(d), status: r && r.status };
+    const raw = calcAvgRaw(d);
+    return { sub: id, d, raw, avg: raw === null ? null : round1(raw), status: r && r.status };
   });
-  const av = rows.map(x => x.avg);
-  let complete = av.length > 0 && av.every(v => v !== null);
-  if (pub && complete && stu(sid)) complete = classHkApproved(stu(sid).classId, hk);
-  // ĐTB học kỳ = bình quân gia quyền theo hệ số môn; chỉ tính khi mọi môn đã được duyệt (RB11)
+  let complete = rows.length > 0 && rows.every(x => x.raw !== null);
+  if (pub && complete && st) complete = classHkApproved(st.classId, hk);
   const wsum = rows.reduce((a, x) => a + hsOf(x.sub), 0);
-  const avg = complete ? round1(rows.reduce((a, x) => a + x.avg * hsOf(x.sub), 0) / wsum) : null;
+  const avg = complete ? round1(rows.reduce((a, x) => a + x.raw * hsOf(x.sub), 0) / wsum) : null;
   return { rows, avg, hl: xepLoai(avg), complete };
 }
 function summaryOf(sid, hk) {
   if (hk !== 3) return hkResult(sid, hk);
-  const rows = yearRows(sid), full = rows.every(r => r.cn !== null), wsum = rows.reduce((a, r) => a + hsOf(r.sub), 0);
-  const avg = full ? round1(rows.reduce((a, r) => a + r.cn * hsOf(r.sub), 0) / wsum) : null;
+  const rows = yearRows(sid), full = rows.length > 0 && rows.every(r => r.cnRaw !== null);
+  const wsum = rows.reduce((a, r) => a + hsOf(r.sub), 0);
+  const avg = full ? round1(rows.reduce((a, r) => a + r.cnRaw * hsOf(r.sub), 0) / wsum) : null;
   return { avg, hl: xepLoai(avg), complete: full };
 }
+// Cả năm = HK1×wHk1 + HK2×wHk2 (mặc định 1:2) trên từng môn; HK chỉ tính khi lớp đã duyệt đủ
 function yearRows(sid) {
-  const R = rules();
-  return DB.subjects.map(s => {
-    const a = calcAvg(pubOf(rec(sid, s.id, 1))), b = calcAvg(pubOf(rec(sid, s.id, 2)));
-    const cn = (a !== null && b !== null) ? round1((a * R.wHk1 + b * R.wHk2) / (R.wHk1 + R.wHk2)) : null;
-    return { sub: s.id, a, b, cn };
+  const R = rules(), st = stu(sid);
+  if (!st) return [];
+  const union = new Set([...classSubs(st.classId, 1), ...classSubs(st.classId, 2)]);
+  const okHk = hk => classHkApproved(st.classId, hk);
+  return DB.subjects.map(x => x.id).filter(id => union.has(id)).map(sub => {
+    const a = okHk(1) ? calcAvgRaw(pubOf(rec(sid, sub, 1))) : null;
+    const b = okHk(2) ? calcAvgRaw(pubOf(rec(sid, sub, 2))) : null;
+    const cnRaw = (a !== null && b !== null) ? (a * R.wHk1 + b * R.wHk2) / (R.wHk1 + R.wHk2) : null;
+    return { sub, a, b, cnRaw, cn: cnRaw === null ? null : round1(cnRaw) };
   });
 }
 
@@ -219,23 +239,20 @@ window.go = go; window.A = A;
 
 /* ----------------------------- BẢNG ĐIỂM DÙNG CHUNG ----------------------------- */
 function resultHTML(sid, hk, o = {}) {
-  const R = rules(), res = hkResult(sid, hk, o.pub !== false, o.subs);
-  const head = `<tr><th class="left">Môn học</th>${Array.from({ length: R.txCols }, (_, i) => `<th>TX${i + 1}</th>`).join('')}<th>Giữa kỳ</th><th>Cuối kỳ</th><th>ĐTB môn</th><th>Học lực môn</th></tr>`;
-  const body = res.rows.map(x => {
-    const d = x.d || {};
-    return `<tr><td class="left"><b>${esc(subj(x.sub).name)}</b></td>${Array.from({ length: R.txCols }, (_, i) => `<td>${fmt((d.tx || [])[i])}</td>`).join('')}<td>${fmt(d.gk)}</td><td>${fmt(d.ck)}</td><td><b>${fmt(x.avg)}</b></td><td>${badge(xepLoai(x.avg))}</td></tr>`;
-  }).join('');
+  const res = hkResult(sid, hk, o.pub !== false, o.subs), nc = colHeads().length;
+  const head = `<tr><th class="left">Môn học</th>${colHeads().map(h => `<th>${h}</th>`).join('')}<th>ĐTB môn</th><th>Học lực môn</th></tr>`;
+  const body = res.rows.map(x => `<tr><td class="left"><b>${esc(subj(x.sub).name)}</b></td>${allCells(x.d || {}).map(v => `<td>${fmt(v)}</td>`).join('')}<td><b>${fmt(x.avg)}</b></td><td>${badge(xepLoai(x.avg))}</td></tr>`).join('');
   let foot = '';
   if (!o.subs) {
-    foot = `<tfoot><tr><td class="left" colspan="${R.txCols + 3}">Điểm trung bình các môn</td><td colspan="2">${fmt(res.avg)}</td></tr>
-      <tr><td class="left" colspan="${R.txCols + 3}">Học lực</td><td colspan="2">${badge(res.hl)}</td></tr></tfoot>`;
+    foot = `<tfoot><tr><td class="left" colspan="${nc + 1}">Điểm trung bình các môn</td><td colspan="2">${fmt(res.avg)}</td></tr>
+      <tr><td class="left" colspan="${nc + 1}">Học lực</td><td colspan="2">${badge(res.hl)}</td></tr></tfoot>`;
   }
   return `<div class="table-wrap"><table><thead>${head}</thead><tbody>${body}</tbody>${foot}</table></div>`;
 }
 function yearHTML(sid) {
   const rows = yearRows(sid);
-  const full = rows.every(r => r.cn !== null), wsum = rows.reduce((a, r) => a + hsOf(r.sub), 0);
-  const avg = full ? round1(rows.reduce((a, r) => a + r.cn * hsOf(r.sub), 0) / wsum) : null;
+  const full = rows.length > 0 && rows.every(r => r.cn !== null), wsum = rows.reduce((a, r) => a + hsOf(r.sub), 0);
+  const avg = full ? round1(rows.reduce((a, r) => a + r.cnRaw * hsOf(r.sub), 0) / wsum) : null;
   return `<div class="table-wrap"><table><thead><tr><th class="left">Môn học</th><th>ĐTB HK1</th><th>ĐTB HK2</th><th>Cả năm</th><th>Xếp loại</th></tr></thead><tbody>
     ${rows.map(r => `<tr><td class="left"><b>${esc(subj(r.sub).name)}</b></td><td>${fmt(r.a)}</td><td>${fmt(r.b)}</td><td><b>${fmt(r.cn)}</b></td><td>${badge(xepLoai(r.cn))}</td></tr>`).join('')}
     </tbody><tfoot><tr><td class="left">Trung bình cả năm</td><td colspan="2"></td><td>${fmt(avg)}</td><td>${badge(xepLoai(avg))}</td></tr></tfoot></table></div>`;
@@ -256,12 +273,12 @@ PAGES.hs.home = () => {
     <div class="stat s-blue">ĐTB HK1<b>${fmt(res.avg)}</b></div>
     <div class="stat s-green">Học lực HK1<b style="font-size:24px">${res.hl}</b></div>
     
-    <div class="stat s-purple">Số môn học<b>${DB.subjects.length}</b></div></div>
+    <div class="stat s-purple">Số môn học<b>${classSubs(c.id, 1).length}</b></div></div>
   <div class="card"><h3>⚡ Truy cập nhanh</h3><div class="shortcuts">
     <button class="btn btn-primary" onclick="go('kqht')"><span>📊</span>Kết quả học tập</button>
     <button class="btn btn-purple" onclick="go('info')"><span>👤</span>Thông tin cá nhân</button></div></div>
   <div class="card"><h3>📚 Môn học</h3><div class="subject-grid">
-    ${DB.subjects.map(sb => { const a = DB.assign.find(x => x.classId === c.id && x.sub === sb.id && x.hk === 1); return `<div class="subject-chip"><b>${esc(sb.name)}</b><small>GV: ${esc(a ? teacherName(a.teacher) : '—')}</small></div>`; }).join('')}
+    ${classSubs(c.id, 1).map(id => subj(id)).map(sb => { const a = DB.assign.find(x => x.classId === c.id && x.sub === sb.id && x.hk === 1); return `<div class="subject-chip"><b>${esc(sb.name)}</b><small>GV: ${esc(a ? teacherName(a.teacher) : '—')}</small></div>`; }).join('')}
   </div></div>`);
 };
 function studentResultHTML(s) {
@@ -315,57 +332,56 @@ function scorePage(mode) {
   const as = upd ? all.filter(a => hasApproved(a.classId, a.sub, state.hk)) : all;
   if (!as.length) return content(`${title(ic, ttl)}<div class="card"><div class="toolbar">${hkSelect()}</div><div class="notice warn">Học kỳ này chưa có bảng điểm nào đã được Ban giám hiệu duyệt để cập nhật. Điểm chưa duyệt được sửa ở mục Nhập điểm.</div></div>`);
   if (!as.some(a => `${a.classId}|${a.sub}` === state.asg)) state.asg = `${as[0].classId}|${as[0].sub}`;
-  const R = rules(), [cid, sb] = state.asg.split('|');
+  const [cid, sb] = state.asg.split('|');
   const sel = `<select onchange="state.asg=this.value;go('${mode}')">${opts(as.map(a => [`${a.classId}|${a.sub}`, `Lớp ${a.classId} – ${subj(a.sub).name}`]), state.asg)}</select>${hkSelect()}`;
   const note = upd
-    ? `<div class="notice warn">Bạn đang cập nhật điểm <b>đã được duyệt</b>. Khi lưu thay đổi, hệ thống yêu cầu nhập lý do giải trình, ghi vào lịch sử sửa điểm và chuyển bảng điểm về trạng thái <b>Chờ phê duyệt</b> để Ban giám hiệu duyệt lại. Trong thời gian chờ duyệt, học sinh vẫn thấy điểm đã duyệt trước đó.</div>`
-    : `<div class="notice">Thang điểm 0–10 · ${R.txCols} cột thường xuyên (hệ số ${R.wTx}) · Giữa kỳ (hệ số ${R.wGk}) · Cuối kỳ (hệ số ${R.wCk}). Điểm chỉ hiển thị cho học sinh sau khi BGH duyệt.${hasApproved(cid, sb, state.hk) ? ' Bảng điểm đã duyệt được sửa ở mục <a href="#" onclick="go(\'capnhat\');return false">Cập nhật điểm</a>.' : ''}</div>`;
+    ? `<div class="notice warn">Bạn đang cập nhật điểm <b>đã được duyệt</b>. Khi lưu thay đổi, hệ thống yêu cầu nhập lý do giải trình, ghi vào lịch sử sửa điểm và chuyển bảng điểm về trạng thái <b>Đã gửi</b> để Ban giám hiệu duyệt lại. Trong thời gian chờ duyệt, học sinh vẫn thấy điểm đã duyệt trước đó.</div>`
+    : `<div class="notice">Thang điểm 0–10 · ${scaleNote()}. Điểm chỉ hiển thị cho học sinh sau khi BGH duyệt.${hasApproved(cid, sb, state.hk) ? ' Bảng điểm đã duyệt được sửa ở mục <a href="#" onclick="go(\'capnhat\');return false">Cập nhật điểm</a>.' : ''}</div>`;
   const btns = upd
     ? `<button class="btn btn-warn" onclick="A.saveScores(false)">💾 Lưu cập nhật & gửi duyệt lại</button>`
     : `<button class="btn btn-warn" onclick="A.saveScores(false)">💾 Lưu điểm</button><button class="btn btn-success" onclick="A.saveScores(true)">📨 Chốt & gửi BGH duyệt</button>`;
   const logs = upd ? DB.logs.filter(l => l.cid === cid && l.sub === sb && l.hk === state.hk).slice(0, 10) : [];
   content(`${title(ic, ttl)}
   <div class="card"><div class="toolbar">${sel}<span class="grow"></span>${btns}</div>${note}
-  <div class="table-wrap"><table><thead><tr><th>STT</th><th>Mã HS</th><th class="left">Họ và tên</th>${Array.from({ length: R.txCols }, (_, i) => `<th>TX${i + 1}</th>`).join('')}<th>GK</th><th>CK</th><th>ĐTB</th><th>Trạng thái</th></tr></thead><tbody id="scBody">${scoreRows()}</tbody></table></div></div>
+  <div class="table-wrap"><table><thead><tr><th>STT</th><th>Mã HS</th><th class="left">Họ và tên</th>${colHeads().map(h => `<th>${h}</th>`).join('')}<th>ĐTB</th><th>Trạng thái</th></tr></thead><tbody id="scBody">${scoreRows()}</tbody></table></div></div>
   ${upd ? `<div class="card"><h3>🕘 Lịch sử cập nhật gần đây của bảng điểm này</h3><div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th class="left">Học sinh</th><th class="left">Điểm cũ</th><th class="left">Điểm mới</th><th class="left">Lý do</th></tr></thead><tbody>${logs.map(l => `<tr><td>${esc(l.time)}</td><td class="left">${esc(l.sname || '')}</td><td class="left">${esc(l.old || '')}</td><td class="left">${esc(l.neu || '')}</td><td class="left">${esc(l.reason || '')}</td></tr>`).join('') || '<tr><td colspan="5">Chưa có lần cập nhật nào</td></tr>'}</tbody></table></div></div>` : ''}`);
 }
 PAGES.gv.nhapdiem = () => scorePage('nhapdiem');
 PAGES.gv.capnhat = () => scorePage('capnhat');
 function scoreRows() {
-  const [cid, sb] = state.asg.split('|'), hk = state.hk, R = rules();
-  const inp = (sid, k, v) => `<td><input class="sc" type="number" min="0" max="10" step="0.1" data-sid="${sid}" data-k="${k}" value="${isNum(v) ? v : ''}" ${(rec(sid, sb, hk) || {}).status === 'pending' || (stu(sid) || {}).trangThai === 'Nghỉ học' ? 'disabled' : ''} oninput="A.live('${sid}')"></td>`;
+  const [cid, sb] = state.asg.split('|'), hk = state.hk;
+  const inp = (sid, key, i, v) => `<td><input class="sc" type="number" min="0" max="10" step="0.1" data-sid="${sid}" data-k="${key}_${i}" value="${isNum(v) ? v : ''}" ${(rec(sid, sb, hk) || {}).status === 'pending' || (stu(sid) || {}).trangThai === 'Nghỉ học' ? 'disabled' : ''} oninput="A.live('${sid}')"></td>`;
   return studentsOf(cid).map(s => {
     const r = rec(s.id, sb, hk), d = r ? r.draft : {}, st = r ? r.status : 'draft';
-    return `<tr><td>${s.stt}</td><td>${s.id}</td><td class="left">${esc(s.name)}</td>
-      ${Array.from({ length: R.txCols }, (_, i) => inp(s.id, 'tx' + i, (d.tx || [])[i])).join('')}${inp(s.id, 'gk', d.gk)}${inp(s.id, 'ck', d.ck)}
+    const cells = COLS().map(c => cellsOf(d, c).map((v, i) => inp(s.id, c.key, i, v)).join('')).join('');
+    return `<tr><td>${s.stt}</td><td>${s.id}</td><td class="left">${esc(s.name)}</td>${cells}
       <td><b id="avg_${s.id}">${fmt(calcAvg(d))}</b></td><td title="${esc(st === 'rejected' ? (r.rejectReason || '') : (r && r.reason) || '')}">${r ? sBadge(st) : '<span class="badge b-draft">Chưa nhập</span>'}</td></tr>`;
   }).join('');
 }
 const readRow = sid => {
-  const R = rules(), get = k => { const e = document.querySelector(`input[data-sid="${sid}"][data-k="${k}"]`); return e ? e.value.trim() : ''; };
-  return { tx: Array.from({ length: R.txCols }, (_, i) => get('tx' + i)), gk: get('gk'), ck: get('ck') };
+  const get = k => { const e = document.querySelector(`input[data-sid="${sid}"][data-k="${k}"]`); return e ? e.value.trim() : ''; };
+  return Object.fromEntries(COLS().map(c => [c.key, Array.from({ length: c.n }, (_, i) => get(`${c.key}_${i}`))]));
 };
-const normRow = d => ({ tx: d.tx.map(v => v === '' ? null : Number(v)), gk: d.gk === '' ? null : Number(d.gk), ck: d.ck === '' ? null : Number(d.ck) });
-const brief = d => d ? `TX:${(d.tx || []).map(fmt).join(',')} | GK:${fmt(d.gk)} | CK:${fmt(d.ck)}` : '(trống)';
+const normRow = d => Object.fromEntries(COLS().map(c => [c.key, cellsOf(d, c).map(v => (v === '' || v === null || v === undefined) ? null : Number(v))]));
+const brief = d => d ? COLS().map(c => `${c.h}:${cellsOf(d, c).map(fmt).join(',')}`).join(' | ') : '(trống)';
 A.live = sid => { const d = normRow(readRow(sid)); const el = $('#avg_' + sid); if (el) el.textContent = fmt(calcAvg(d)); };
 
 A.saveScores = submit => {
   const [cid, sb] = state.asg.split('|'), hk = state.hk, R = rules();
   if (teacherOf(cid, sb, hk) !== S.ref) return toast('Bạn không được phân công môn này cho lớp này trong học kỳ đã chọn', 'err');
-  if (studentsOf(cid).some(s => (rec(s.id, sb, hk) || {}).status === 'pending')) return toast('Bảng điểm đang Chờ phê duyệt, không thể sửa', 'err');
+  if (studentsOf(cid).some(s => (rec(s.id, sb, hk) || {}).status === 'pending')) return toast('Bảng điểm đang Đã gửi, chờ Ban giám hiệu duyệt – không thể sửa', 'err');
   const list = activeOf(cid), errs = [], rows = {};
   document.querySelectorAll('input.sc').forEach(i => i.classList.remove('bad'));
   list.forEach(s => {
     const raw = readRow(s.id); rows[s.id] = normRow(raw);
-    const all = [...raw.tx.map((v, i) => ['tx' + i, v]), ['gk', raw.gk], ['ck', raw.ck]];
-    all.forEach(([k, v]) => {
-      const bad = v !== '' && (isNaN(v) || Number(v) < 0 || Number(v) > 10);
+    COLS().forEach(c => cellsOf(raw, c).forEach((v, i) => {
+      const k = `${c.key}_${i}`, bad = v !== '' && (isNaN(v) || Number(v) < 0 || Number(v) > 10);
       const miss = submit && v === '';
       if (bad || miss) { errs.push(`${s.name}: ${bad ? 'điểm ' + v + ' không hợp lệ (0–10)' : 'chưa nhập đầy đủ điểm'}`); const e = document.querySelector(`input[data-sid="${s.id}"][data-k="${k}"]`); if (e) e.classList.add('bad'); }
-    });
+    }));
   });
   if (errs.length) return toast(`Lỗi: ${errs[0]}${errs.length > 1 ? ` (và ${errs.length - 1} lỗi khác)` : ''}`, 'err');
-  const changed = list.filter(s => { const r = rec(s.id, sb, hk); return JSON.stringify(rows[s.id]) !== JSON.stringify(r ? r.draft : { tx: Array(R.txCols).fill(null), gk: null, ck: null }); });
+  const changed = list.filter(s => { const r = rec(s.id, sb, hk); return JSON.stringify(rows[s.id]) !== JSON.stringify(r ? r.draft : normRow(emptyDraft())); });
   const upd = state.page === 'capnhat';
   if (changed.some(s => { const r = rec(s.id, sb, hk); const ap = !!r && r.status === 'approved'; return upd ? !ap : ap; }))
     return toast(upd ? 'Mục Cập nhật điểm chỉ dùng cho điểm đã được duyệt; điểm chưa duyệt hãy sửa ở mục Nhập điểm' : 'Điểm đã được duyệt, hãy sửa ở mục Cập nhật điểm', 'err');
@@ -385,7 +401,7 @@ PAGES.gv.bangdiem = () => {
   if (!ids.length) return content(title('📋', 'Bảng điểm') + '<div class="notice warn">Chưa có lớp nào.</div>');
   if (!ids.includes(state.cls)) state.cls = ids[0];
   const homeroom = cls(state.cls).gvcn === S.ref;
-  const subs = homeroom ? DB.subjects.map(s => s.id) : myAssign().filter(a => a.classId === state.cls).map(a => a.sub);
+  const subs = homeroom ? classSubs(state.cls, state.hk) : myAssign().filter(a => a.classId === state.cls).map(a => a.sub);
   const list = studentsOf(state.cls);
   content(`${title('📋', 'Bảng điểm lớp & tra cứu học sinh')}<div class="card"><div class="toolbar">
     <select onchange="state.cls=this.value;go('bangdiem')">${opts(ids.map(i => [i, 'Lớp ' + i]), state.cls)}</select>${hkSelect()}
@@ -459,9 +475,9 @@ PAGES.bgh.duyet = () => {
   A._pg = pg;
 };
 A.previewGroup = i => {
-  const g = A._pg[i], R = rules();
-  modal(`👁️ Lớp ${g.cid} – ${esc(subj(g.sub).name)} – HK${g.hk}`, `<div class="table-wrap"><table><thead><tr><th>Mã</th><th class="left">Họ tên</th>${Array.from({ length: R.txCols }, (_, k) => `<th>TX${k + 1}</th>`).join('')}<th>GK</th><th>CK</th><th>ĐTB</th><th>Điểm đã duyệt trước</th></tr></thead><tbody>
-  ${g.keys.map(k => { const [sid] = k.split('|'), r = DB.scores[k], d = r.draft; return `<tr><td>${sid}</td><td class="left">${esc(stu(sid).name)}</td>${Array.from({ length: R.txCols }, (_, x) => `<td>${fmt((d.tx || [])[x])}</td>`).join('')}<td>${fmt(d.gk)}</td><td>${fmt(d.ck)}</td><td><b>${fmt(calcAvg(d))}</b></td><td>${r.pub ? fmt(calcAvg(r.pub)) : '—'}</td></tr>`; }).join('')}</tbody></table></div>`);
+  const g = A._pg[i];
+  modal(`👁️ Lớp ${g.cid} – ${esc(subj(g.sub).name)} – HK${g.hk}`, `<div class="table-wrap"><table><thead><tr><th>Mã</th><th class="left">Họ tên</th>${colHeads().map(h => `<th>${h}</th>`).join('')}<th>ĐTB</th><th>Điểm đã duyệt trước</th></tr></thead><tbody>
+  ${g.keys.map(k => { const [sid] = k.split('|'), r = DB.scores[k], d = r.draft; return `<tr><td>${sid}</td><td class="left">${esc(stu(sid).name)}</td>${allCells(d).map(v => `<td>${fmt(v)}</td>`).join('')}<td><b>${fmt(calcAvg(d))}</b></td><td>${r.pub ? fmt(calcAvg(r.pub)) : '—'}</td></tr>`; }).join('')}</tbody></table></div>`);
 };
 A.approve = i => { const g = A._pg[i]; act('approve', { cid: g.cid, sub: g.sub, hk: g.hk }, 'Đã duyệt và chốt điểm ✔'); };
 A.reject = i => modal('✖ Từ chối bảng điểm', '<textarea id="rj" rows="4" style="width:100%" placeholder="Nêu lý do để giáo viên chỉnh sửa..."></textarea>', 'Từ chối', () => {

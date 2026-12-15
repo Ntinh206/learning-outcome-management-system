@@ -12,6 +12,7 @@ import hmac
 import os
 import re
 import secrets
+import time
 
 import pyodbc
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -24,7 +25,24 @@ CONN_STR = os.environ.get("QLKQ_CONN") or (
 )
 MAX_SI_SO = 45
 DEFAULT_PW = "123"
-RULES = {"txCols": 3, "wTx": 1, "wGk": 2, "wCk": 3, "gioi": 8, "kha": 6.5, "tb": 5, "yeu": 3.5, "wHk1": 1, "wHk2": 2}
+# Các cột điểm (phải khớp với COLS trong index.js và trọng số trong v_DTB của database.sql).
+# n = số ô điểm trong cột; w = hệ số của mỗi ô.
+#   ĐTB môn = Σ(điểm × hệ số) / Σ(hệ số)  trên mọi ô của môn (cần đủ mọi ô mới tính)
+#   ĐTB học kỳ = Σ(ĐTB môn × hệ số môn) / Σ(hệ số môn)   (làm tròn 0.1)
+#   Cả năm = (HK1×wHk1 + HK2×wHk2) / (wHk1 + wHk2)
+# Muốn đổi trọng số hoặc số cột: sửa ở đây, giao diện tự đọc lại. Hệ số được lưu theo từng điểm (Diem.heSo)
+# nên đổi w chỉ áp dụng cho điểm nhập sau đó; các điểm cũ giữ hệ số cũ.
+RULES = {"cols": [
+    {"key": "tx", "loai": "Miệng", "h": "Miệng", "n": 3, "w": 1},
+    {"key": "p15", "loai": "15 phút", "h": "15 phút", "n": 2, "w": 1},
+    {"key": "t1", "loai": "1 tiết", "h": "1 tiết", "n": 1, "w": 2},
+    {"key": "gk", "loai": "Giữa kỳ", "h": "GK", "n": 1, "w": 2},
+    {"key": "ck", "loai": "Cuối kỳ", "h": "CK", "n": 1, "w": 3},
+], "gioi": 8, "kha": 6.5, "tb": 5, "yeu": 3.5, "wHk1": 1, "wHk2": 2}
+COL_BY_LOAI = {c["loai"]: c for c in RULES["cols"]}
+SESSION_TTL = 8 * 3600          # phiên không dùng quá 8 giờ thì hết hạn
+LOGIN_MAX_FAIL = 5              # sai mật khẩu quá 5 lần ...
+LOGIN_WINDOW = 15 * 60          # ... trong 15 phút thì tạm khóa đăng nhập tài khoản đó
 
 ROLE_DB2JS = {"Quản trị": "admin", "Ban giám hiệu": "bgh", "Giáo viên": "gv", "Học sinh": "hs"}
 ROLE_JS2DB = {v: k for k, v in ROLE_DB2JS.items()}
@@ -34,6 +52,7 @@ GRADE_LETTER = {10: "C", 11: "B", 12: "A"}
 
 app = FastAPI(title="QLKQ Hàn Thuyên")
 SESSIONS: dict[str, dict] = {}
+FAILS: dict[str, list] = {}   # tên đăng nhập (chữ thường) -> [số lần sai, thời điểm sai đầu tiên]
 
 
 # ----------------------------------------------------------------- tiện ích
@@ -106,9 +125,24 @@ def iso(d):
 
 def auth(x_token: str = Header(default="")) -> dict:
     s = SESSIONS.get(x_token)
-    if not s:
+    if not s or s["exp"] < time.time():
+        SESSIONS.pop(x_token, None)
         raise HTTPException(401, "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại")
+    s["exp"] = time.time() + SESSION_TTL   # mỗi thao tác gia hạn phiên
     return s
+
+
+def empty_draft() -> dict:
+    return {c["key"]: [None] * c["n"] for c in RULES["cols"]}
+
+
+def record_fail(key: str):
+    now = time.time()
+    f = FAILS.get(key)
+    if not f or now - f[1] >= LOGIN_WINDOW:
+        FAILS[key] = [1, now]
+    else:
+        f[0] += 1
 
 
 def ensure_active(cur, sess, token):
@@ -122,11 +156,18 @@ def ensure_active(cur, sess, token):
 @app.post("/api/login")
 def login(body: dict):
     user, pw = str(body.get("username", "")).strip(), str(body.get("password", ""))
+    key, now = user.lower(), time.time()
+    for t in [t for t, v in SESSIONS.items() if v["exp"] < now]:
+        SESSIONS.pop(t, None)
+    f = FAILS.get(key)
+    if f and now - f[1] < LOGIN_WINDOW and f[0] >= LOGIN_MAX_FAIL:
+        raise HTTPException(429, "Đăng nhập sai quá nhiều lần, vui lòng thử lại sau 15 phút")
     conn = connect()
     try:
         cur = conn.cursor()
         r = one(cur, "SELECT maTK, matKhau, vaiTro, trangThai FROM TaiKhoan WHERE tenDangNhap=?", user)
         if not r or not check_pw(pw, r.matKhau):
+            record_fail(key)
             raise HTTPException(401, "Thông tin đăng nhập không đúng")
         if r.trangThai != "Hoạt động":
             raise HTTPException(401, "Tài khoản đã bị khóa")
@@ -140,7 +181,9 @@ def login(body: dict):
             r.maTK, r.maTK)[0]
         role = ROLE_DB2JS[r.vaiTro]
         token = secrets.token_urlsafe(32)
-        SESSIONS[token] = {"maTK": r.maTK, "role": role, "ref": ref or user.lower(), "username": user}
+        FAILS.pop(key, None)
+        SESSIONS[token] = {"maTK": r.maTK, "role": role, "ref": ref or user.lower(), "username": user,
+                           "exp": now + SESSION_TTL}
         return {"token": token}
     except pyodbc.Error as e:
         raise HTTPException(500, "Lỗi cơ sở dữ liệu: " + sql_msg(e))
@@ -208,28 +251,21 @@ def build_data(cur, sess) -> dict:
             active.setdefault(s["classId"], []).append(s["id"])
 
     def new_rec(sh):
-        return {"draft": {"tx": [None, None, None], "gk": None, "ck": None}, "pub": None, "status": sh["st"],
+        return {"draft": empty_draft(), "pub": None, "status": sh["st"],
                 "reason": "", "rejectReason": sh["rj"]}
 
     scores = {}
     for sh in sheets.values():
         for sid in active.get(sh["lop"], []):
             scores[f"{sid}|{sh['mon']}|{sh['hk']}"] = new_rec(sh)
-    for maBD, sid, loai, val in rows(cur, "SELECT maBD, maHS, loaiDiem, giaTri FROM Diem ORDER BY maDiem"):
+    for maBD, sid, loai, val, tt in rows(cur, "SELECT maBD, maHS, loaiDiem, giaTri, thuTu FROM Diem ORDER BY maDiem"):
         sh = sheets.get(maBD)
         if not sh:
             continue
         r = scores.setdefault(f"{sid}|{sh['mon']}|{sh['hk']}", new_rec(sh))
-        d, v = r["draft"], float(val)
-        if loai == "Miệng":
-            for i in range(3):
-                if d["tx"][i] is None:
-                    d["tx"][i] = v
-                    break
-        elif loai == "Giữa kỳ":
-            d["gk"] = v
-        elif loai == "Cuối kỳ":
-            d["ck"] = v
+        c = COL_BY_LOAI.get(loai)
+        if c and tt and 1 <= tt <= c["n"]:
+            r["draft"][c["key"]][tt - 1] = float(val)
     for r in scores.values():
         if r["status"] == "approved":
             r["pub"] = copy.deepcopy(r["draft"])
@@ -269,7 +305,7 @@ def build_data(cur, sess) -> dict:
         for x in logs:
             x.pop("_t")
 
-    # học sinh chỉ thấy dữ liệu của mình (và trạng thái duyệt của bạn cùng lớp để tính RB11, không kèm điểm)
+    # học sinh chỉ thấy dữ liệu của mình (và trạng thái duyệt của bạn cùng lớp để tính RB10, không kèm điểm)
     if role == "hs":
         mine = next((s for s in students if s["id"] == me_ref), None)
         cid = mine["classId"] if mine else None
@@ -279,7 +315,7 @@ def build_data(cur, sess) -> dict:
 
         students = [s if s["id"] == me_ref else masked(s) for s in students if s["classId"] == cid]
         for key, r in scores.items():
-            r["draft"] = {"tx": [None, None, None], "gk": None, "ck": None}  # học sinh không nhận điểm nháp
+            r["draft"] = empty_draft()  # học sinh không nhận điểm nháp
             r["reason"], r["rejectReason"] = "", ""
             if key.split("|")[0] != me_ref:
                 r["pub"] = None
@@ -341,21 +377,46 @@ def do_action(name: str, body: dict, sess: dict = Depends(auth), x_token: str = 
         conn.close()
 
 
+def active_hs(cur, cid) -> list:
+    return [x[0] for x in rows(cur, "SELECT maHS FROM HocSinh WHERE maLop=? AND trangThai=N'Đang học'", cid)]
+
+
+def sheet_complete_set(cur, maBD) -> set:
+    """Các học sinh đã có đủ mọi ô điểm trong bảng điểm (theo RULES["cols"]).
+    Cùng quy tắc với calcAvgRaw trong index.js."""
+    got = {}
+    for maHS, loai, tt in rows(cur, "SELECT maHS, loaiDiem, thuTu FROM Diem WHERE maBD=?", maBD):
+        got.setdefault(maHS, set()).add((loai, tt))
+    need = {(c["loai"], k + 1) for c in RULES["cols"] for k in range(c["n"])}
+    return {sid for sid, cells in got.items() if need <= cells}
+
+
 def sync_kq(cur, cid, hk: int):
-    """RB11: KetQuaHocTap chỉ có khi mọi bảng điểm của lớp trong học kỳ đã duyệt.
-    ĐTB và xếp loại lấy từ view v_KetQuaHK, không nhập tay. Khi chưa đủ thì xóa kết quả cũ."""
+    """RB10: KetQuaHocTap chỉ có khi mọi bảng điểm của lớp trong học kỳ đã duyệt.
+    - Khi lớp còn bảng điểm chưa duyệt: xóa kết quả của học sinh đang học có điểm trong lớp này.
+      Học sinh đã chuyển đi hoặc nghỉ học giữ nguyên kết quả đã có, vì điểm của họ không đổi.
+    - Khi mọi bảng điểm đã duyệt: ghi kết quả cho học sinh đang học đủ điểm mà chưa có kết quả.
+      ĐTB và xếp loại lấy từ view v_KetQuaHK, không nhập tay."""
     maHK = cur_hk(cur, hk)
-    cur.execute("DELETE FROM KetQuaHocTap WHERE maHK=? AND maHS IN (SELECT maHS FROM HocSinh WHERE maLop=?)", maHK, cid)
-    n_assign = one(cur, "SELECT COUNT(*) FROM PhanCong WHERE maLop=? AND maHK=?", cid, maHK)[0]
-    pending = one(cur, """SELECT COUNT(*) FROM PhanCong p LEFT JOIN BangDiem b ON b.maBD=p.maBD
-                          WHERE p.maLop=? AND p.maHK=? AND (b.maBD IS NULL OR b.trangThai<>N'Đã duyệt')""",
-                  cid, maHK)[0]
-    if n_assign == 0 or pending:
+    sheets = rows(cur, "SELECT p.maBD, b.trangThai FROM PhanCong p LEFT JOIN BangDiem b ON b.maBD=p.maBD "
+                       "WHERE p.maLop=? AND p.maHK=?", cid, maHK)
+    if not sheets or any(bd is None or st != "Đã duyệt" for bd, st in sheets):
+        cur.execute("""DELETE FROM KetQuaHocTap WHERE maHK=? AND maHS IN (
+                         SELECT d.maHS FROM Diem d
+                         JOIN PhanCong p ON p.maBD=d.maBD
+                         JOIN HocSinh h ON h.maHS=d.maHS
+                         WHERE p.maLop=? AND p.maHK=? AND h.trangThai=N'Đang học')""", maHK, cid, maHK)
         return
-    cur.execute("""INSERT INTO KetQuaHocTap(diemTrungBinh, xepLoai, maHS, maHK)
-                   SELECT v.diemTrungBinh, v.xepLoai, v.maHS, v.maHK
-                   FROM v_KetQuaHK v JOIN HocSinh h ON h.maHS=v.maHS
-                   WHERE v.maHK=? AND h.maLop=? AND h.trangThai=N'Đang học'""", maHK, cid)
+    ok = None
+    for bd, _ in sheets:
+        done = sheet_complete_set(cur, bd)
+        ok = done if ok is None else ok & done
+    ok = ok or set()
+    for sid in active_hs(cur, cid):
+        if sid in ok and not one(cur, "SELECT 1 FROM KetQuaHocTap WHERE maHS=? AND maHK=?", sid, maHK):
+            cur.execute("""INSERT INTO KetQuaHocTap(diemTrungBinh, xepLoai, maHS, maHK)
+                           SELECT v.diemTrungBinh, v.xepLoai, v.maHS, v.maHK
+                           FROM v_KetQuaHK v WHERE v.maHS=? AND v.maHK=?""", sid, maHK)
 
 
 # ---- Giáo viên: nhập / gửi điểm ------------------------------------------------
@@ -372,50 +433,51 @@ def a_save_scores(cur, s, b):
         cur.execute("UPDATE PhanCong SET maBD=? WHERE maPC=?", maBD, maPC)
     status_now = one(cur, "SELECT trangThai FROM BangDiem WHERE maBD=?", maBD)[0]
     if status_now == "Đã gửi":
-        raise ApiError(400, "Bảng điểm đang Chờ phê duyệt, chờ Ban giám hiệu duyệt – không thể sửa")
+        raise ApiError(400, "Bảng điểm đang Đã gửi, chờ Ban giám hiệu duyệt – không thể sửa")
 
     # trigger RB7/RB8 đọc người thao tác và lý do từ ngữ cảnh phiên (SESSION_CONTEXT)
     reason = (b.get("reason") or "").strip()
     cur.execute("EXEC sp_set_session_context @key=N'maTK', @value=?", s["maTK"])
     cur.execute("EXEC sp_set_session_context @key=N'lyDo', @value=?", reason or "Nhập điểm")
 
-    active = {x[0] for x in rows(cur, "SELECT maHS FROM HocSinh WHERE maLop=? AND trangThai=N'Đang học'", cid)}
-    exist = {}
-    for maDiem, maHS, loai, val in rows(cur, "SELECT maDiem, maHS, loaiDiem, giaTri FROM Diem "
-                                              "WHERE maBD=? ORDER BY maDiem", maBD):
-        e = exist.setdefault(maHS, {"m": [], "gk": None, "ck": None})
-        if loai == "Miệng":
-            e["m"].append((maDiem, float(val)))
-        elif loai == "Giữa kỳ":
-            e["gk"] = (maDiem, float(val))
-        elif loai == "Cuối kỳ":
-            e["ck"] = (maDiem, float(val))
+    active = set(active_hs(cur, cid))
+    exist = {}   # maHS -> {(loaiDiem, thuTu): (maDiem, giaTri)}
+    for maDiem, maHS, loai, val, tt in rows(cur, "SELECT maDiem, maHS, loaiDiem, giaTri, thuTu FROM Diem "
+                                                  "WHERE maBD=? ORDER BY maDiem", maBD):
+        exist.setdefault(maHS, {})[(loai, tt)] = (maDiem, float(val))
 
     ins, upd, dele = [], [], []
     for sid, row in (b.get("rows") or {}).items():
         if sid not in active:
             continue
-        e = exist.get(sid, {"m": [], "gk": None, "ck": None})
-        tx = list(row.get("tx") or [])
-        tx += [None] * (3 - len(tx))
-        cells = [("m", i, "Miệng", 1, tx[i]) for i in range(3)] + [
-            ("gk", 0, "Giữa kỳ", 2, row.get("gk")),
-            ("ck", 0, "Cuối kỳ", 3, row.get("ck")),
-        ]
-        for kind, i, loai, heso, v in cells:
-            old = (e["m"][i] if i < len(e["m"]) else None) if kind == "m" else e[kind]
-            v = None if v in (None, "") else round(float(v), 2)
-            if v is not None and not 0 <= v <= 10:
-                raise ApiError(400, "Điểm phải nằm trong khoảng 0–10")
-            if old is None:
-                if v is not None:
-                    ins.append((loai, v, heso, maBD, sid))
-            elif v is None:
-                dele.append(old[0])
-            elif abs(old[1] - v) > 1e-9:
-                upd.append((old[0], v))
+        e = exist.get(sid, {})
+        for c in RULES["cols"]:
+            vals = row.get(c["key"]) or []
+            if not isinstance(vals, list):
+                raise ApiError(400, "Dữ liệu điểm không đúng định dạng")
+            vals = list(vals) + [None] * (c["n"] - len(vals))
+            for k in range(c["n"]):
+                tt, v = k + 1, vals[k]
+                if v in (None, ""):
+                    v = None
+                else:
+                    try:
+                        v = round(float(v), 2)
+                    except (TypeError, ValueError):
+                        raise ApiError(400, "Điểm phải là số trong khoảng 0–10")
+                    if not 0 <= v <= 10:
+                        raise ApiError(400, "Điểm phải nằm trong khoảng 0–10")
+                old = e.get((c["loai"], tt))
+                if old is None:
+                    if v is not None:
+                        ins.append((c["loai"], v, c["w"], maBD, sid, tt))
+                elif v is None:
+                    dele.append(old[0])
+                elif abs(old[1] - v) > 1e-9:
+                    upd.append((old[0], v))
 
-    if (ins or upd or dele) and status_now == "Đã duyệt":
+    changed = bool(ins or upd or dele)
+    if changed and status_now == "Đã duyệt":
         if len(reason) < 5:
             raise ApiError(400, "Sửa điểm đã duyệt cần lý do giải trình (tối thiểu 5 ký tự)")
         if dele:
@@ -425,11 +487,21 @@ def a_save_scores(cur, s, b):
     for d in dele:
         cur.execute("DELETE FROM Diem WHERE maDiem=?", d)
     for t in ins:
-        cur.execute("INSERT INTO Diem(loaiDiem, giaTri, heSo, maBD, maHS) VALUES (?,?,?,?,?)", *t)
+        cur.execute("INSERT INTO Diem(loaiDiem, giaTri, heSo, maBD, maHS, thuTu) VALUES (?,?,?,?,?,?)", *t)
     if upd:  # sửa trong MỘT câu lệnh để trigger RB8 chỉ chuyển bảng điểm đã duyệt về 'Đã gửi' một lần
         vals = ",".join(["(?,?)"] * len(upd))
         cur.execute("UPDATE d SET d.giaTri = v.gt FROM Diem d JOIN (VALUES " + vals + ") v(id, gt) ON d.maDiem = v.id",
                     *[x for u in upd for x in u])
+
+    # Chốt gửi (từ Nháp/Từ chối) hoặc sửa điểm đã duyệt (trigger đưa về Đã gửi): mọi học sinh đang học phải đủ điểm
+    sending = (bool(b.get("submit")) and status_now in ("Nháp", "Từ chối")) or (changed and status_now == "Đã duyệt")
+    if sending:
+        done = sheet_complete_set(cur, maBD)
+        missing = sorted(sid for sid in active if sid not in done)
+        if missing:
+            names = ", ".join(str(x) for x in missing[:3]) + (" …" if len(missing) > 3 else "")
+            raise ApiError(400, f"Chưa nhập đầy đủ điểm cho {len(missing)} học sinh (mã: {names}). "
+                                f"Cần đủ mọi cột điểm. Hãy chọn Lưu điểm để lưu tạm.")
     if b.get("submit"):
         cur.execute("""UPDATE BangDiem SET trangThai=N'Đã gửi', ngayGui=CAST(GETDATE() AS DATE), ngayPheDuyet=NULL,
                        maTKPheDuyet=NULL, lyDoTuChoi=NULL WHERE maBD=? AND trangThai IN (N'Nháp', N'Từ chối')""", maBD)
@@ -448,6 +520,10 @@ def sheet_of(cur, b):
 @action("approve", "bgh")
 def a_approve(cur, s, b):
     maBD = sheet_of(cur, b)
+    done = sheet_complete_set(cur, maBD)
+    missing = [x for x in active_hs(cur, b["cid"]) if x not in done]
+    if missing:
+        raise ApiError(400, f"Chưa thể duyệt: còn {len(missing)} học sinh chưa đủ điểm")
     cur.execute("""UPDATE BangDiem SET trangThai=N'Đã duyệt', ngayPheDuyet=CAST(GETDATE() AS DATE),
                    maTKPheDuyet=?, lyDoTuChoi=NULL
                    WHERE maBD=? AND trangThai=N'Đã gửi'""", s["maTK"], maBD)
@@ -588,10 +664,7 @@ def a_student_save(cur, s, b):
                 raise ApiError(400, f"Lớp đã đủ sĩ số tối đa {MAX_SI_SO} học sinh")
             stt = (one(cur, "SELECT ISNULL(MAX(stt),0) FROM HocSinh WHERE maLop=?", cid)[0] or 0) + 1
             cur.execute("UPDATE HocSinh SET maLop=?, stt=? WHERE maHS=?", cid, stt, sid)
-            cur.execute("DELETE FROM KetQuaHocTap WHERE maHS=?", sid)
-            for hk in (1, 2):
-                sync_kq(cur, old[0], hk)
-                sync_kq(cur, cid, hk)
+            # kết quả học kỳ đã có của học sinh được giữ nguyên (điểm lớp cũ không đổi)
         cur.execute("UPDATE HocSinh SET hoTen=?, ngaySinh=?, gioiTinh=? WHERE maHS=?", name, dob, gender, sid)
         return
     if active_count(cid) >= MAX_SI_SO:

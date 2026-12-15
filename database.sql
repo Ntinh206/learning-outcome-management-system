@@ -94,15 +94,21 @@ CREATE TABLE PhanCong (
 );
 -- SQL Server chỉ cho 1 giá trị NULL trong UNIQUE thường => dùng unique index có lọc
 CREATE UNIQUE INDEX UX_PhanCong_maBD ON PhanCong(maBD) WHERE maBD IS NOT NULL;
--- Từng cột điểm của một học sinh trong một bảng điểm: miệng, 15 phút, 1 tiết, giữa kỳ, cuối kỳ.
+-- Từng ô điểm của một học sinh trong một bảng điểm: miệng (3 ô), 15 phút (2 ô), 1 tiết, giữa kỳ, cuối kỳ.
 CREATE TABLE Diem (
   maDiem INT IDENTITY(1,1) PRIMARY KEY,
   loaiDiem NVARCHAR(20) NOT NULL CHECK (loaiDiem IN (N'Miệng',N'15 phút',N'1 tiết',N'Giữa kỳ',N'Cuối kỳ')),
   giaTri DECIMAL(4,2) NOT NULL CHECK (giaTri >= 0 AND giaTri <= 10),
   heSo DECIMAL(4,2) NOT NULL CHECK (heSo > 0),  -- RB1
+  thuTu TINYINT NOT NULL,  -- vị trí ô điểm trong cột: miệng 1..3, 15 phút 1..2, các loại còn lại luôn là 1
   maBD INT NOT NULL REFERENCES BangDiem(maBD),
-  maHS NVARCHAR(20) NOT NULL REFERENCES HocSinh(maHS)
+  maHS NVARCHAR(20) NOT NULL REFERENCES HocSinh(maHS),
+  CHECK ((loaiDiem = N'Miệng' AND thuTu BETWEEN 1 AND 3)
+      OR (loaiDiem = N'15 phút' AND thuTu BETWEEN 1 AND 2)
+      OR (loaiDiem IN (N'1 tiết',N'Giữa kỳ',N'Cuối kỳ') AND thuTu = 1))
 );
+-- Mỗi học sinh có tối đa một điểm cho mỗi ô trong một bảng điểm
+CREATE UNIQUE INDEX UX_Diem_Cot ON Diem(maBD, maHS, loaiDiem, thuTu);
 -- Lịch sử sửa điểm đã duyệt: điểm cũ, điểm mới, lý do, người sửa, thời gian sửa. Bảng này không được sửa hay xóa.
 CREATE TABLE LichSuSuaDiem (
   maLS INT IDENTITY(1,1) PRIMARY KEY,
@@ -129,7 +135,7 @@ GO
 
 -- RB3, RB5: mỗi tài khoản gắn tối đa một đối tượng; vai trò khớp đối tượng
 -- Khi thêm giáo viên: tài khoản phải có vai trò Giáo viên và chưa gắn với học sinh nào.
-CREATE TRIGGER tg_tk_gv ON GiaoVien AFTER INSERT AS
+CREATE TRIGGER tg_tk_gv ON GiaoVien AFTER INSERT, UPDATE AS
 BEGIN
   SET NOCOUNT ON;
   IF EXISTS (SELECT 1 FROM inserted i JOIN TaiKhoan t ON t.maTK=i.maTK WHERE t.vaiTro <> N'Giáo viên')
@@ -145,7 +151,7 @@ BEGIN
 END;
 GO
 -- Khi thêm học sinh: tài khoản phải có vai trò Học sinh và chưa gắn với giáo viên nào.
-CREATE TRIGGER tg_tk_hs ON HocSinh AFTER INSERT AS
+CREATE TRIGGER tg_tk_hs ON HocSinh AFTER INSERT, UPDATE AS
 BEGIN
   SET NOCOUNT ON;
   IF EXISTS (SELECT 1 FROM inserted i JOIN TaiKhoan t ON t.maTK=i.maTK WHERE t.vaiTro <> N'Học sinh')
@@ -270,7 +276,7 @@ END;
 GO
 
 -- RB7 + RB8 gộp một trigger: kiểm tra trước, ghi lịch sử sau
--- Khi sửa điểm: kiểm tra quyền như khi thêm; không sửa được bảng đang chờ duyệt. Nếu bảng đã duyệt thì ghi lịch sử (lý do và người sửa lấy từ phiên làm việc), rồi chuyển bảng về Đã gửi để Ban giám hiệu duyệt lại.
+-- Khi sửa điểm: kiểm tra quyền như khi thêm; không sửa được bảng đang chờ duyệt; bảng đã duyệt bị khóa, chỉ sửa được khi server bật cờ suaDaDuyet (qua chức năng sửa điểm đã duyệt, có lý do). Khi đó ghi lịch sử (lý do và người sửa lấy từ phiên làm việc), rồi chuyển bảng về Đã gửi để Ban giám hiệu duyệt lại.
 CREATE TRIGGER tg_diem_upd ON Diem AFTER UPDATE AS
 BEGIN
   SET NOCOUNT ON;
@@ -287,6 +293,13 @@ BEGIN
   BEGIN
     ROLLBACK TRANSACTION;
     THROW 50018, N'Bảng điểm đang chờ duyệt, không thể sửa', 1;
+  END;
+  -- RB7: bảng đã duyệt bị khóa; chỉ sửa được qua chức năng sửa điểm đã duyệt (server bật cờ suaDaDuyet = 1)
+  IF EXISTS (SELECT 1 FROM inserted i JOIN BangDiem b ON b.maBD=i.maBD WHERE b.trangThai=N'Đã duyệt')
+     AND ISNULL(CAST(SESSION_CONTEXT(N'suaDaDuyet') AS INT), 0) <> 1
+  BEGIN
+    ROLLBACK TRANSACTION;
+    THROW 50027, N'Bảng điểm đã duyệt bị khóa; chỉ sửa được qua chức năng sửa điểm đã duyệt (có lý do)', 1;
   END;
 
   -- RB8: sửa điểm khi bảng đã duyệt -> ghi lịch sử (người sửa, lý do lấy từ ngữ cảnh phiên)
@@ -355,14 +368,15 @@ BEGIN
 END;
 GO
 
--- ĐTB học kỳ = Σ(giaTri×heSo×heSoMon)/Σ(heSo×heSoMon) trên bảng điểm Đã duyệt; xếp loại suy ra từ ĐTB (RB11)
--- Điểm trung bình học kỳ của từng học sinh, chỉ tính trên bảng điểm đã duyệt. Công thức: tổng(điểm x hệ số x hệ số môn) chia cho tổng(hệ số x hệ số môn).
+-- ĐTB học kỳ = Σ(giaTri×heSo×heSoMon)/Σ(heSo×heSoMon) trên bảng điểm Đã duyệt; xếp loại suy ra từ ĐTB (RB10)
+-- Điểm trung bình học kỳ của từng học sinh, chỉ tính trên bảng điểm đã duyệt của lớp hiện tại. Công thức: tổng(điểm x hệ số x hệ số môn) chia cho tổng(hệ số x hệ số môn).
 CREATE VIEW v_DTB AS
 SELECT d.maHS, p.maHK,
   CAST(ROUND(CAST(SUM(d.giaTri*d.heSo*m.heSoMon) AS DECIMAL(18,6)) / CAST(SUM(d.heSo*m.heSoMon) AS DECIMAL(18,6)), 1) AS DECIMAL(4,1)) AS diemTrungBinh
 FROM Diem d
 JOIN BangDiem b ON b.maBD=d.maBD AND b.trangThai=N'Đã duyệt'
 JOIN PhanCong p ON p.maBD=b.maBD
+JOIN HocSinh h ON h.maHS=d.maHS AND h.maLop=p.maLop   -- chỉ tính môn của lớp hiện tại
 JOIN MonHoc m ON m.maMon=p.maMon
 GROUP BY d.maHS, p.maHK;
 GO
@@ -373,7 +387,7 @@ SELECT maHS, maHK, diemTrungBinh,
 FROM v_DTB;
 GO
 
--- RB11: chỉ tính kết quả khi mọi bảng điểm của lớp trong học kỳ đã duyệt; ĐTB/xếp loại không nhập tay
+-- RB10: chỉ tính kết quả khi mọi bảng điểm của lớp trong học kỳ đã duyệt; ĐTB/xếp loại không nhập tay
 -- Chỉ cho ghi kết quả học tập khi mọi bảng điểm của lớp trong học kỳ đã duyệt, và điểm trung bình, xếp loại phải đúng công thức (không nhập tay).
 CREATE TRIGGER tg_kq_ins ON KetQuaHocTap AFTER INSERT AS
 BEGIN

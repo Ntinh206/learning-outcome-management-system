@@ -81,6 +81,31 @@ Nháp  ──(giáo viên chốt)──▶  Đã gửi  ──(BGH duyệt)─�
 
 Server kiểm tra quyền ở phía backend, nên dù giao diện có bị sửa thì người không có quyền vẫn không thao tác được.
 
+## Quy tắc tính điểm
+
+Đặc tả không quy định trọng số. Các giá trị dưới đây là **mặc định đã chọn**, nằm trong `RULES["cols"]` của `server.py`. Muốn đổi thì sửa ở đó, giao diện tự cập nhật theo. Điểm đã nhập giữ hệ số cũ, nên đổi trọng số nên làm trước khi nhập điểm.
+
+| Cột điểm | Số ô | Hệ số mỗi ô |
+|---|---|---|
+| Miệng | 3 | 1 |
+| 15 phút | 2 | 1 |
+| 1 tiết | 1 | 2 |
+| Giữa kỳ | 1 | 2 |
+| Cuối kỳ | 1 | 3 |
+
+- **Đủ điểm của một môn** trong một học kỳ: đã nhập đủ mọi ô ở bảng trên. Chưa đủ thì giáo viên chỉ được **Lưu điểm** tạm, không được **Chốt & gửi**. Ban giám hiệu cũng không duyệt được bảng điểm còn thiếu.
+- **ĐTB môn** = Σ(điểm × hệ số) / Σ(hệ số) trên mọi ô, tổng hệ số là 12. Làm tròn 0.1 chỉ ở kết quả cuối.
+- **ĐTB học kỳ** = Σ(ĐTB môn × hệ số môn) / Σ(hệ số môn), trên các môn **lớp học trong học kỳ đó** (theo phân công). Làm tròn 0.1 ở kết quả cuối.
+- **Xếp loại**: từ 8.0 Giỏi, từ 6.5 Khá, từ 5.0 Trung bình, từ 3.5 Yếu, dưới 3.5 Kém.
+- **Cả năm** = (HK1 × 1 + HK2 × 2) / 3, tính trên từng môn. Chỉ hiển thị khi cả hai học kỳ đã duyệt.
+- **Kết quả học tập** (bảng `KetQuaHocTap`) chỉ được ghi khi mọi bảng điểm của lớp trong học kỳ đã duyệt. Khi có bảng điểm bị sửa hoặc chưa duyệt, kết quả của học sinh trong lớp đó bị xóa và tính lại sau khi duyệt.
+- Học sinh chuyển lớp hoặc nghỉ học **giữ nguyên** kết quả đã có.
+
+## Phiên đăng nhập
+
+- Phiên hết hạn sau 8 giờ không thao tác. Mỗi thao tác gia hạn thêm.
+- Đăng nhập sai 5 lần trong 15 phút sẽ bị tạm khóa đăng nhập tài khoản đó 15 phút.
+
 ## Yêu cầu
 
 - Windows 10/11
@@ -105,6 +130,8 @@ pip install -r requirements.txt
 **3. Tạo database**
 
 Mở `database.sql` trong SSMS, bấm **F5**.
+
+Lưu ý khi nâng cấp từ bản cũ: bản này thêm cột `thuTu` vào bảng `Diem` và đổi một số view, trigger. Cách đơn giản nhất là xóa database cũ rồi chạy lại file: `DROP DATABASE QLKQ_HanThuyen;` rồi F5 `database.sql`. Cách này xóa toàn bộ dữ liệu cũ, nên chỉ dùng khi chưa có dữ liệu thật.
 
 **4. Cho phép tài khoản Windows của bạn truy cập SQL Server**
 
@@ -161,4 +188,6 @@ Tài khoản tạo mới có mật khẩu mặc định `123`. Nên đổi mật
 | `Data source name not found` | Chưa cài ODBC Driver 18 | Cài driver từ trang của Microsoft |
 | Đăng nhập báo "Lỗi máy chủ (500)" | Lỗi kết nối database | Xem thông báo trong cửa sổ PowerShell đang chạy `uvicorn` |
 | Trang trắng, không hiện giao diện | Sai tên file giao diện | Đổi lại thành `index.html`, `index.js`, `index.css` |
+| `Chưa nhập đầy đủ điểm cho N học sinh` | Chốt điểm khi còn ô trống | Nhập đủ mọi ô điểm (xem bảng trong mục Quy tắc tính điểm) hoặc bấm Lưu điểm để lưu tạm |
+| `Đăng nhập sai quá nhiều lần` (429) | Sai mật khẩu 5 lần | Chờ 15 phút rồi thử lại |
 | Cổng 8000 bị chiếm | Có chương trình khác dùng cổng đó | Chạy `uvicorn server:app --port 8001` rồi mở `localhost:8001` |
