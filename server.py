@@ -439,6 +439,8 @@ def a_save_scores(cur, s, b):
     reason = (b.get("reason") or "").strip()
     cur.execute("EXEC sp_set_session_context @key=N'maTK', @value=?", s["maTK"])
     cur.execute("EXEC sp_set_session_context @key=N'lyDo', @value=?", reason or "Nhập điểm")
+    # RB7: trigger tg_diem_upd chỉ cho sửa bảng đã duyệt khi cờ này bằng 1 (đã có lý do ở trên)
+    cur.execute("EXEC sp_set_session_context @key=N'suaDaDuyet', @value=?", 1 if status_now == "Đã duyệt" else 0)
 
     active = set(active_hs(cur, cid))
     exist = {}   # maHS -> {(loaiDiem, thuTu): (maDiem, giaTri)}
