@@ -202,14 +202,12 @@ Tài khoản tạo mới có mật khẩu mặc định `123`. Nên đổi mật
 
 | Cột điểm | Số ô | Hệ số mỗi ô |
 |---|---|---|
-| Miệng | 3 | 1 |
-| 15 phút | 2 | 1 |
-| 1 tiết | 1 | 2 |
+| TX1, TX2, TX3 (loại Miệng) | 3 | 1 |
 | Giữa kỳ | 1 | 2 |
 | Cuối kỳ | 1 | 3 |
 
 - **Đủ điểm của một môn** trong một học kỳ: đã nhập đủ mọi ô ở bảng trên. Chưa đủ thì chỉ được **Lưu điểm** tạm, không được **Chốt & gửi**. BGH cũng không duyệt được bảng điểm còn thiếu.
-- **ĐTB môn** = Σ(điểm × hệ số) / Σ(hệ số) trên mọi ô; tổng hệ số là 12. Làm tròn 0.1 chỉ ở kết quả cuối.
+- **ĐTB môn** = Σ(điểm × hệ số) / Σ(hệ số) trên mọi ô; tổng hệ số là 8 (3 × 1 + 2 + 3). Làm tròn 0.1 chỉ ở kết quả cuối.
 - **ĐTB học kỳ** = Σ(ĐTB môn × hệ số môn) / Σ(hệ số môn), trên các môn lớp học trong học kỳ đó (theo phân công). Làm tròn 0.1 ở kết quả cuối.
 - **Xếp loại:** từ 8.0 Giỏi; từ 6.5 Khá; từ 5.0 Trung bình; từ 3.5 Yếu; dưới 3.5 Kém.
 - **Cả năm** = (HK1 × 1 + HK2 × 2) / 3, tính trên từng môn. Chỉ hiển thị khi cả hai học kỳ đã duyệt.

@@ -94,18 +94,17 @@ CREATE TABLE PhanCong (
 );
 -- SQL Server chỉ cho 1 giá trị NULL trong UNIQUE thường => dùng unique index có lọc
 CREATE UNIQUE INDEX UX_PhanCong_maBD ON PhanCong(maBD) WHERE maBD IS NOT NULL;
--- Từng ô điểm của một học sinh trong một bảng điểm: miệng (3 ô), 15 phút (2 ô), 1 tiết, giữa kỳ, cuối kỳ.
+-- Từng ô điểm của một học sinh trong một bảng điểm: TX1–TX3 (loại Miệng), giữa kỳ, cuối kỳ.
 CREATE TABLE Diem (
   maDiem INT IDENTITY(1,1) PRIMARY KEY,
-  loaiDiem NVARCHAR(20) NOT NULL CHECK (loaiDiem IN (N'Miệng',N'15 phút',N'1 tiết',N'Giữa kỳ',N'Cuối kỳ')),
+  loaiDiem NVARCHAR(20) NOT NULL CHECK (loaiDiem IN (N'Miệng',N'Giữa kỳ',N'Cuối kỳ')),
   giaTri DECIMAL(4,2) NOT NULL CHECK (giaTri >= 0 AND giaTri <= 10),
   heSo DECIMAL(4,2) NOT NULL CHECK (heSo > 0),  -- RB1
-  thuTu TINYINT NOT NULL,  -- vị trí ô điểm trong cột: miệng 1..3, 15 phút 1..2, các loại còn lại luôn là 1
+  thuTu TINYINT NOT NULL,  -- vị trí ô điểm trong cột: TX 1..3, giữa kỳ và cuối kỳ luôn là 1
   maBD INT NOT NULL REFERENCES BangDiem(maBD),
   maHS NVARCHAR(20) NOT NULL REFERENCES HocSinh(maHS),
   CHECK ((loaiDiem = N'Miệng' AND thuTu BETWEEN 1 AND 3)
-      OR (loaiDiem = N'15 phút' AND thuTu BETWEEN 1 AND 2)
-      OR (loaiDiem IN (N'1 tiết',N'Giữa kỳ',N'Cuối kỳ') AND thuTu = 1))
+      OR (loaiDiem IN (N'Giữa kỳ',N'Cuối kỳ') AND thuTu = 1))
 );
 -- Mỗi học sinh có tối đa một điểm cho mỗi ô trong một bảng điểm
 CREATE UNIQUE INDEX UX_Diem_Cot ON Diem(maBD, maHS, loaiDiem, thuTu);

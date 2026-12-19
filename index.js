@@ -100,7 +100,7 @@ const classHkApproved = (cid, hk) => DB.assign.filter(a => a.classId === cid && 
 const COLS = () => rules().cols;
 const cellsOf = (d, c) => Array.from({ length: c.n }, (_, i) => ((d && d[c.key]) || [])[i] ?? null);
 const allCells = d => COLS().flatMap(c => cellsOf(d, c));
-const colHeads = () => COLS().flatMap(c => c.n > 1 ? Array.from({ length: c.n }, (_, i) => `${c.h} ${i + 1}`) : [c.h]);
+const colHeads = () => COLS().flatMap(c => c.n > 1 ? Array.from({ length: c.n }, (_, i) => `${c.h}${i + 1}`) : [c.h]);
 const emptyDraft = () => Object.fromEntries(COLS().map(c => [c.key, Array(c.n).fill(null)]));
 const scaleNote = () => COLS().map(c => `${c.h}${c.n > 1 ? ' (' + c.n + ' cột)' : ''} (hệ số ${c.w})`).join(' · ');
 

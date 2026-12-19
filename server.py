@@ -27,17 +27,15 @@ MAX_SI_SO = 45
 DEFAULT_PW = "123"
 # Các cột điểm (phải khớp với COLS trong index.js và trọng số trong v_DTB của database.sql).
 # n = số ô điểm trong cột; w = hệ số của mỗi ô.
-#   ĐTB môn = Σ(điểm × hệ số) / Σ(hệ số)  trên mọi ô của môn (cần đủ mọi ô mới tính)
+#   ĐTB môn = Σ(điểm × hệ số) / Σ(hệ số)  trên mọi ô của môn (tổng hệ số = 3×1 + 2 + 3 = 8)
 #   ĐTB học kỳ = Σ(ĐTB môn × hệ số môn) / Σ(hệ số môn)   (làm tròn 0.1)
 #   Cả năm = (HK1×wHk1 + HK2×wHk2) / (wHk1 + wHk2)
 # Muốn đổi trọng số hoặc số cột: sửa ở đây, giao diện tự đọc lại. Hệ số được lưu theo từng điểm (Diem.heSo)
 # nên đổi w chỉ áp dụng cho điểm nhập sau đó; các điểm cũ giữ hệ số cũ.
 RULES = {"cols": [
-    {"key": "tx", "loai": "Miệng", "h": "Miệng", "n": 3, "w": 1},
-    {"key": "p15", "loai": "15 phút", "h": "15 phút", "n": 2, "w": 1},
-    {"key": "t1", "loai": "1 tiết", "h": "1 tiết", "n": 1, "w": 2},
-    {"key": "gk", "loai": "Giữa kỳ", "h": "GK", "n": 1, "w": 2},
-    {"key": "ck", "loai": "Cuối kỳ", "h": "CK", "n": 1, "w": 3},
+    {"key": "tx", "loai": "Miệng", "h": "TX", "n": 3, "w": 1},
+    {"key": "gk", "loai": "Giữa kỳ", "h": "Giữa kỳ", "n": 1, "w": 2},
+    {"key": "ck", "loai": "Cuối kỳ", "h": "Cuối kỳ", "n": 1, "w": 3},
 ], "gioi": 8, "kha": 6.5, "tb": 5, "yeu": 3.5, "wHk1": 1, "wHk2": 2}
 COL_BY_LOAI = {c["loai"]: c for c in RULES["cols"]}
 SESSION_TTL = 8 * 3600          # phiên không dùng quá 8 giờ thì hết hạn
