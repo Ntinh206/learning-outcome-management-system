@@ -30,6 +30,7 @@ thư-mục-dự-án/
 ├── index.js           Logic giao diện: bấm nút nào thì gọi API nào, tính điểm hiển thị
 ├── index.css          Màu sắc, bố cục
 ├── requirements.txt   Danh sách thư viện Python
+├── seed_mo_phong.py   Tạo dữ liệu mô phỏng: giáo viên, học sinh, phân công, điểm. Tùy chọn, chạy sau database.sql
 └── README.md          Tài liệu này
 ```
 
@@ -187,7 +188,19 @@ Sau đó mở trình duyệt vào **http://localhost:8000** và đăng nhập.
 
 Tài khoản tạo mới có mật khẩu mặc định `123`. Nên đổi mật khẩu sau khi đăng nhập (nút **Đổi mật khẩu** trên thanh trên cùng).
 
-### 5.2 Thứ tự làm việc lần đầu
+### 5.2 Dữ liệu mô phỏng (tùy chọn)
+
+Để có sẵn dữ liệu thử nghiệm, sau khi chạy `database.sql` và máy chủ đang chạy, mở PowerShell khác trong thư mục dự án và chạy:
+
+```powershell
+python seed_mo_phong.py
+```
+
+Lớp (10-1, 10-2, 11-1) và môn học lấy từ `database.sql`. Script tạo 9 giáo viên, 90 học sinh, 48 phân công và 48 bảng điểm. Trong số bảng điểm, 40 bảng được Ban giám hiệu duyệt, 3 bảng bị từ chối, và 5 bảng đang ở trạng thái chờ duyệt. Script đi qua cùng các thao tác như khi dùng tay, nên mọi quy tắc kiểm tra vẫn được áp dụng.
+
+Chạy script **chỉ một lần** trên một database mới. Muốn chạy lại, làm lại từ mục 3.6 (xóa database rồi chạy `database.sql`).
+
+### 5.3 Thứ tự làm việc lần đầu
 
 1. Đăng nhập `admin`, thêm giáo viên, học sinh, phân công giảng dạy và giáo viên chủ nhiệm.
 2. Đăng nhập tài khoản giáo viên, nhập điểm, bấm **Chốt & gửi BGH duyệt**.
@@ -223,6 +236,8 @@ Tài khoản tạo mới có mật khẩu mặc định `123`. Nên đổi mật
 | `Cannot open database "QLKQ_HanThuyen"` | Chưa chạy `database.sql` | Chạy lại file đó trong SSMS (mục 4, bước 5) |
 | `Data source name not found` | Chưa cài ODBC Driver 18 | Cài driver (mục 4, bước 2) |
 | Đăng nhập báo "Lỗi máy chủ (500)" | Lỗi kết nối database | Xem thông báo trong cửa sổ PowerShell đang chạy `uvicorn` |
+| `Lỗi ở /api/act/add_assign: 400 Lớp–môn này đã được phân công...` khi chạy `seed_mo_phong.py` | Đã chạy script trên database có dữ liệu | Làm lại từ mục 3.6, rồi chạy script một lần |
+| `Lỗi ở /api/login: 401` khi chạy `seed_mo_phong.py` | Máy chủ chưa chạy, hoặc tài khoản `admin`/`bgh` đã đổi mật khẩu | Chạy `uvicorn` trước; nếu đã đổi mật khẩu, sửa lại tài khoản trong script |
 | Trang trắng, không hiện giao diện | Sai tên file giao diện | Đổi lại thành `index.html`, `index.js`, `index.css` (mục 2) |
 | Lỗi cột `thuTu` hoặc view/trigger khi lưu điểm | Database còn từ bản cũ | Làm theo mục 3.6 |
 | `Chưa nhập đầy đủ điểm cho N học sinh` | Chốt điểm khi còn ô trống | Nhập đủ mọi ô điểm, hoặc bấm **Lưu điểm** để lưu tạm |

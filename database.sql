@@ -422,12 +422,9 @@ INSERT INTO MonHoc VALUES
   (N'hoa',N'Hóa học',2,1),
   (N'sinh',N'Sinh học',2,1),
   (N'su',N'Lịch sử',2,1),
-  (N'dia',N'Địa lí',2,1),
-  (N'gdcd',N'GDCD',1,1),
-  (N'tin',N'Tin học',2,1);
+  (N'dia',N'Địa lí',2,1);
 INSERT INTO LopHoc(maLop,tenLop,khoi) VALUES
   (N'10-1',N'10-1',10),
   (N'10-2',N'10-2',10),
-  (N'11-1',N'11-1',11),
-  (N'12-1',N'12-1',12);
+  (N'11-1',N'11-1',11);
 GO
