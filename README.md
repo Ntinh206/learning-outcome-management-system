@@ -1,7 +1,7 @@
 # THPT Hàn Thuyên – Quản lý kết quả học tập
 
 Web app quản lý điểm: giáo viên nhập điểm, Ban giám hiệu duyệt, học sinh xem kết quả.
-Dữ liệu lưu trong SQL Server, backend dùng FastAPI, giao diện là HTML/CSS/JavaScript thuần.
+Dữ liệu lưu trong SQL Server; backend dùng FastAPI, giao diện là HTML/CSS/JavaScript thuần.
 
 ---
 
@@ -33,6 +33,8 @@ thư-mục-dự-án/
 └── README.md          Tài liệu này
 ```
 
+**Lưu ý tên file:** tên phải đúng như trên. Khi tải về, trình duyệt có thể thêm đuôi như `index_1.js` hoặc đặt tên có mã ngẫu nhiên. Hãy đổi lại đúng tên gốc, vì `server.py` tìm file theo tên gốc. Nếu sai tên, trang sẽ trắng.
+
 ---
 
 ## 3. Luồng hoạt động (pipeline)
@@ -56,7 +58,7 @@ Trình duyệt ──POST /api/login (tên + mật khẩu)──▶ server.py
 ```
 
 - Token được lưu trong trình duyệt. Mọi yêu cầu sau đó gửi kèm token, server dùng token để biết người dùng là ai và được làm gì.
-- Phiên hết hạn sau 8 giờ không thao tác, mỗi thao tác gia hạn thêm.
+- Phiên hết hạn sau 8 giờ không thao tác; mỗi thao tác gia hạn thêm.
 - Đăng nhập sai 5 lần trong 15 phút sẽ bị tạm khóa tài khoản đó 15 phút.
 
 ### 3.3 Khi làm việc (ví dụ giáo viên nhập điểm)
@@ -71,7 +73,7 @@ Trình duyệt ──POST /api/login (tên + mật khẩu)──▶ server.py
 3. server.py kiểm tra quyền, kiểm tra điểm hợp lệ, kiểm tra đủ điểm
         │
         ▼
-4. SQL Server lưu điểm, trigger ghi lịch sử nếu cần, bảng chuyển sang "Đã gửi"
+4. SQL Server lưu điểm; trigger ghi lịch sử nếu cần; bảng chuyển sang "Đã gửi"
         │
         ▼
 5. index.js tải lại dữ liệu từ GET /api/data và vẽ lại màn hình
@@ -94,7 +96,7 @@ Nháp ──(giáo viên chốt)──▶ Đã gửi ──(BGH duyệt)──�
 | Vai trò | Có thể làm |
 |---|---|
 | Học sinh | Xem điểm đã duyệt của mình |
-| Giáo viên | Nhập và chốt điểm môn mình dạy, sửa điểm đã duyệt (có lý do) |
+| Giáo viên | Nhập và chốt điểm môn mình dạy; sửa điểm đã duyệt (có lý do) |
 | Ban giám hiệu | Duyệt hoặc từ chối bảng điểm |
 | Quản trị | Quản lý tài khoản, học sinh, lớp, môn, phân công, năm học |
 
@@ -102,14 +104,14 @@ Server kiểm tra quyền ở phía backend, nên dù giao diện bị sửa th�
 
 ### 3.6 Nâng cấp từ bản cũ: DROP database rồi tạo lại
 
-Bản hiện tại thêm cột `thuTu` vào bảng `Diem` và thay đổi một số view, trigger. Bản cũ không chạy được với các thay đổi này, nên khi đã có database từ bản cũ, phải xóa rồi tạo lại:
+Bản hiện tại thêm cột `thuTu` vào bảng `Diem`, và thay đổi một số view, trigger. Bản cũ không chạy được với các thay đổi này, nên khi đã có database từ bản cũ, phải xóa rồi tạo lại:
 
 1. Mở SSMS, kết nối `localhost\SQLEXPRESS`.
 2. Chạy lệnh sau để xóa database cũ:
 
 ```sql
-USE master,
-DROP DATABASE QLKQ_HanThuyen,
+USE master;
+DROP DATABASE QLKQ_HanThuyen;
 ```
 
 3. Mở file `database.sql`, bấm **F5** để tạo lại database và dữ liệu mẫu.
@@ -128,7 +130,7 @@ Làm một lần trên mỗi máy.
 2. Tìm dòng **SQL Server (SQLEXPRESS)**.
 3. Cột **Status** phải ghi **Running**. Nếu trống, bấm chuột phải → **Start**.
 
-Nếu không có dòng này, cài SQL Server Express trước. Tên instance phải là `SQLEXPRESS`, nếu khác, xem phần ghi chú trong bước 5.
+Nếu không có dòng này, cài SQL Server Express trước. Tên instance phải là `SQLEXPRESS`; nếu khác, xem phần ghi chú trong bước 5.
 
 **Bước 2. Cài Microsoft ODBC Driver 18 for SQL Server**
 
@@ -165,7 +167,7 @@ Không cần cấp quyền truy cập cho tài khoản Windows, vì kết nối 
 Mỗi lần dùng, mở PowerShell trong thư mục dự án và chạy lần lượt:
 
 ```powershell
-$env:QLKQ_CONN = "DRIVER={ODBC Driver 18 for SQL Server},SERVER=localhost\SQLEXPRESS,DATABASE=QLKQ_HanThuyen,Trusted_Connection=yes,TrustServerCertificate=yes"
+$env:QLKQ_CONN = "DRIVER={ODBC Driver 18 for SQL Server};SERVER=localhost\SQLEXPRESS;DATABASE=QLKQ_HanThuyen;Trusted_Connection=yes;TrustServerCertificate=yes"
 uvicorn server:app --reload
 ```
 
@@ -196,7 +198,7 @@ Tài khoản tạo mới có mật khẩu mặc định `123`. Nên đổi mật
 
 ## Phụ lục A. Quy tắc tính điểm
 
-Đặc tả không quy định trọng số. Các giá trị dưới đây là **mặc định đã chọn**, nằm trong `RULES["cols"]` của `server.py`. Muốn đổi thì sửa ở đó, giao diện tự cập nhật. Điểm đã nhập giữ hệ số cũ, nên đổi trọng số nên làm trước khi nhập điểm.
+Đặc tả không quy định trọng số. Các giá trị dưới đây là **mặc định đã chọn**, nằm trong `RULES["cols"]` của `server.py`. Muốn đổi thì sửa ở đó; giao diện tự cập nhật. Điểm đã nhập giữ hệ số cũ, nên đổi trọng số nên làm trước khi nhập điểm.
 
 | Cột điểm | Số ô | Hệ số mỗi ô |
 |---|---|---|
@@ -207,9 +209,9 @@ Tài khoản tạo mới có mật khẩu mặc định `123`. Nên đổi mật
 | Cuối kỳ | 1 | 3 |
 
 - **Đủ điểm của một môn** trong một học kỳ: đã nhập đủ mọi ô ở bảng trên. Chưa đủ thì chỉ được **Lưu điểm** tạm, không được **Chốt & gửi**. BGH cũng không duyệt được bảng điểm còn thiếu.
-- **ĐTB môn** = Σ(điểm × hệ số) / Σ(hệ số) trên mọi ô, tổng hệ số là 12. Làm tròn 0.1 chỉ ở kết quả cuối.
+- **ĐTB môn** = Σ(điểm × hệ số) / Σ(hệ số) trên mọi ô; tổng hệ số là 12. Làm tròn 0.1 chỉ ở kết quả cuối.
 - **ĐTB học kỳ** = Σ(ĐTB môn × hệ số môn) / Σ(hệ số môn), trên các môn lớp học trong học kỳ đó (theo phân công). Làm tròn 0.1 ở kết quả cuối.
-- **Xếp loại:** từ 8.0 Giỏi, từ 6.5 Khá, từ 5.0 Trung bình, từ 3.5 Yếu, dưới 3.5 Kém.
+- **Xếp loại:** từ 8.0 Giỏi; từ 6.5 Khá; từ 5.0 Trung bình; từ 3.5 Yếu; dưới 3.5 Kém.
 - **Cả năm** = (HK1 × 1 + HK2 × 2) / 3, tính trên từng môn. Chỉ hiển thị khi cả hai học kỳ đã duyệt.
 - **Kết quả học tập** (bảng `KetQuaHocTap`) chỉ được ghi khi mọi bảng điểm của lớp trong học kỳ đã duyệt. Khi có bảng điểm bị sửa hoặc chưa duyệt, kết quả của học sinh trong lớp đó bị xóa và tính lại sau khi duyệt.
 - Học sinh chuyển lớp hoặc nghỉ học **giữ nguyên** kết quả đã có.

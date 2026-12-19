@@ -335,7 +335,7 @@ function scorePage(mode) {
   const [cid, sb] = state.asg.split('|');
   const sel = `<select onchange="state.asg=this.value;go('${mode}')">${opts(as.map(a => [`${a.classId}|${a.sub}`, `Lớp ${a.classId} – ${subj(a.sub).name}`]), state.asg)}</select>${hkSelect()}`;
   const note = upd
-    ? `<div class="notice warn">Bạn đang cập nhật điểm <b>đã được duyệt</b>. Khi lưu thay đổi, hệ thống yêu cầu nhập lý do giải trình, ghi vào lịch sử sửa điểm và chuyển bảng điểm về trạng thái <b>Đã gửi</b> để Ban giám hiệu duyệt lại. Trong thời gian chờ duyệt, học sinh vẫn thấy điểm đã duyệt trước đó.</div>`
+    ? `<div class="notice warn">Bạn đang cập nhật điểm <b>đã được duyệt</b>. Khi lưu thay đổi, hệ thống yêu cầu nhập lý do giải trình, ghi vào lịch sử sửa điểm và chuyển bảng điểm về trạng thái <b>Đã gửi</b> để Ban giám hiệu duyệt lại. Trong thời gian chờ duyệt, học sinh chưa thấy điểm của bảng này.</div>`
     : `<div class="notice">Thang điểm 0–10 · ${scaleNote()}. Điểm chỉ hiển thị cho học sinh sau khi BGH duyệt.${hasApproved(cid, sb, state.hk) ? ' Bảng điểm đã duyệt được sửa ở mục <a href="#" onclick="go(\'capnhat\');return false">Cập nhật điểm</a>.' : ''}</div>`;
   const btns = upd
     ? `<button class="btn btn-warn" onclick="A.saveScores(false)">💾 Lưu cập nhật & gửi duyệt lại</button>`
@@ -476,8 +476,8 @@ PAGES.bgh.duyet = () => {
 };
 A.previewGroup = i => {
   const g = A._pg[i];
-  modal(`👁️ Lớp ${g.cid} – ${esc(subj(g.sub).name)} – HK${g.hk}`, `<div class="table-wrap"><table><thead><tr><th>Mã</th><th class="left">Họ tên</th>${colHeads().map(h => `<th>${h}</th>`).join('')}<th>ĐTB</th><th>Điểm đã duyệt trước</th></tr></thead><tbody>
-  ${g.keys.map(k => { const [sid] = k.split('|'), r = DB.scores[k], d = r.draft; return `<tr><td>${sid}</td><td class="left">${esc(stu(sid).name)}</td>${allCells(d).map(v => `<td>${fmt(v)}</td>`).join('')}<td><b>${fmt(calcAvg(d))}</b></td><td>${r.pub ? fmt(calcAvg(r.pub)) : '—'}</td></tr>`; }).join('')}</tbody></table></div>`);
+  modal(`👁️ Lớp ${g.cid} – ${esc(subj(g.sub).name)} – HK${g.hk}`, `<div class="table-wrap"><table><thead><tr><th>Mã</th><th class="left">Họ tên</th>${colHeads().map(h => `<th>${h}</th>`).join('')}<th>ĐTB</th></tr></thead><tbody>
+  ${g.keys.map(k => { const [sid] = k.split('|'), r = DB.scores[k], d = r.draft; return `<tr><td>${sid}</td><td class="left">${esc(stu(sid).name)}</td>${allCells(d).map(v => `<td>${fmt(v)}</td>`).join('')}<td><b>${fmt(calcAvg(d))}</b></td></tr>`; }).join('')}</tbody></table></div>`);
 };
 A.approve = i => { const g = A._pg[i]; act('approve', { cid: g.cid, sub: g.sub, hk: g.hk }, 'Đã duyệt và chốt điểm ✔'); };
 A.reject = i => modal('✖ Từ chối bảng điểm', '<textarea id="rj" rows="4" style="width:100%" placeholder="Nêu lý do để giáo viên chỉnh sửa..."></textarea>', 'Từ chối', () => {
