@@ -89,7 +89,7 @@ def check_pw(pw: str, stored: str) -> bool:
         _, salt, h = stored.split("$")
         calc = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 100_000).hex()
         return hmac.compare_digest(calc.encode(), h.encode())
-    return hmac.compare_digest(pw.encode(), stored.encode())  # tài khoản mẫu trong database.sql lưu mật khẩu thô
+    return hmac.compare_digest(pw.encode(), stored.encode())  # dự phòng cho mật khẩu thô cũ (đã được băm lại khi đăng nhập)
 
 
 def rows(cur, sql, *a):

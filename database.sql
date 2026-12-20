@@ -408,8 +408,8 @@ GO
 
 -- Dữ liệu khởi tạo
 INSERT INTO TaiKhoan(tenDangNhap,matKhau,vaiTro) VALUES
-  (N'admin',N'admin123',N'Quản trị'),
-  (N'bgh',N'bgh123',N'Ban giám hiệu');
+  (N'admin',N'pbkdf2$a14634ca93ad4321$09bca7c36ef817d78d7eaa6ea6fe05d8513aaf0dbeafd52a42780a73656ae9fe',N'Quản trị'),
+  (N'bgh',N'pbkdf2$2268bde3a5049beb$b987dddbf5aa97a721d31edff5346d08a4efac1f141c08d38dfba7ea088ebebc',N'Ban giám hiệu');
 INSERT INTO NamHoc VALUES (N'NH2627',N'2026 - 2027','2026-09-05','2027-05-25');
 INSERT INTO HocKy VALUES
   (N'NH2627-HK1',N'Học kỳ 1','2026-09-05','2026-12-25',N'NH2627'),

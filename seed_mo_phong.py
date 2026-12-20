@@ -13,7 +13,7 @@ Script gọi chính các thao tác của ứng dụng qua API, nên mọi dữ l
 liệu đã có dữ liệu sẽ báo lỗi ở bước đầu tiên (lớp, môn đã tồn tại), nên
 hãy DROP và tạo lại database trước khi chạy lại.
 
-Số lượng tạo ra (khớp Bảng 4.1 của báo cáo):
+Số lượng tạo ra:
   - 3 lớp: 10-1, 10-2, 11-1
   - 8 môn học
   - 9 giáo viên (gv01 đến gv08 dạy 8 môn, gv09 làm chủ nhiệm)
